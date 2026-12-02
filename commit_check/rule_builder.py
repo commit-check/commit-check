@@ -16,6 +16,7 @@ from commit_check import (
     DEFAULT_BRANCH_TYPES,
     DEFAULT_COMMIT_TYPES,
     DEFAULT_PUSH_RULES,
+    DEFAULT_REQUIRE_AI_DISCLOSURE,
     DEFAULT_TAG_REGEX,
     GIT_MERGE_SUBJECT_PATTERN,
     GIT_REVERT_SUBJECT_PATTERN,
@@ -88,6 +89,9 @@ class ValidationRule:
     # still reports as CC001, but its failure must not point the reader at
     # Conventional Commits.
     enforces_spec: bool = True
+    # CC014 under ``require_ai_disclosure``: a commit with no disclosure at
+    # all fails too, not only one whose AI assistance shows.
+    required: bool = False
 
     @property
     def rule_id(self) -> str | None:
@@ -794,6 +798,7 @@ class RuleBuilder:
         them can judge a message by itself. ``ignore`` builds nothing.
         """
         policy = self._ai_policy()
+        required = self._require_ai_disclosure(policy)
         if catalog_entry.check not in _AI_CHECKS_BY_POLICY[policy]:
             return None
         if policy == "forbid":
@@ -814,7 +819,28 @@ class RuleBuilder:
             allowed=trailers,
             error=(catalog_entry.error or "").format(trailer=trailers[0]),
             suggest=(catalog_entry.suggest or "").format(trailer=trailers[0]),
+            required=required and catalog_entry.check == "ai_disclosure",
         )
+
+    def _require_ai_disclosure(self, policy: str) -> bool:
+        """Whether every commit must disclose, ``none`` when no tool helped.
+
+        Only ``disclose`` has a disclosure to require, so the setting under
+        another policy is refused rather than left to enforce nothing.
+        """
+        setting = "[commit] require_ai_disclosure"
+        value = self.commit_config.get(
+            "require_ai_disclosure", DEFAULT_REQUIRE_AI_DISCLOSURE
+        )
+        if not isinstance(value, bool):
+            problem = f"must be true or false, got {value!r}"
+            raise ConfigError(f"{setting} {problem}", setting=setting)
+        if value and policy != "disclose":
+            raise ConfigError(
+                f'{setting} needs ai_attribution = "disclose", got {policy!r}',
+                setting=setting,
+            )
+        return value
 
     def _ai_policy(self) -> str:
         """The ``ai_attribution`` policy, once it is known to be one.

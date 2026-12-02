@@ -140,6 +140,7 @@ Priority: CLI > env > TOML > default. Booleans accept `true/false`, `yes/no`,
 | `commit.ai_attribution` | `"ignore"` | `--ai-attribution` | `CCHK_AI_ATTRIBUTION` | `ignore`, `forbid` or `disclose`. `forbid` rejects commits carrying known AI tool signatures (CC013); `disclose` accepts AI assistance disclosed with one of `ai_disclosure_trailers` (CC014) and rejects the tool as a co-author (CC015) or as a sign-off (CC016); both reject a commit whose author is an AI tool (CC017) |
 | `commit.ai_disclosure_trailers` | `Assisted-by, Generated-by` | `--ai-disclosure-trailers` | `CCHK_AI_DISCLOSURE_TRAILERS` | Trailers that disclose AI assistance under `disclose`; the first is the one a fix is written with. List `Co-authored-by` to accept the tool as a co-author |
 | `commit.ai_disclosure_pattern` | `""` | `--ai-disclosure-pattern` | `CCHK_AI_DISCLOSURE_PATTERN` | Regex the disclosure's value must match under `disclose`, e.g. `^\S+/\S+` for `agent/model`; empty accepts any value, but a trailer with no value at all is always reported |
+| `commit.require_ai_disclosure` | `false` | `--require-ai-disclosure` | `CCHK_REQUIRE_AI_DISCLOSURE` | Under `disclose`, every commit must carry one of `ai_disclosure_trailers`, `Assisted-by: none` when no AI tool helped (CC014); merge, revert and fixup commits are not asked |
 | `commit.author_email_pattern` | `"^.+@.+$"` | `--author-email-pattern` | `CCHK_AUTHOR_EMAIL_PATTERN` | Regex the author email must match (CC102, with `--author-email`) |
 | `commit.author_name_pattern` | `""` | `--author-name-pattern` | `CCHK_AUTHOR_NAME_PATTERN` | Regex the author name must match (CC101, with `--author-name`) |
 | `branch.conventional_branch` | `true` | `--conventional-branch` | `CCHK_CONVENTIONAL_BRANCH` | Enforce `<type>/<description>` branch names (CC201) |
@@ -222,6 +223,15 @@ a policy:
 
 ```bash
 commit-check --ai-attribution-only --format json < pr-description.md
+```
+
+To count AI assistance over a period, `commit-check-report` reads a branch's
+git history alone, so it works the same on any host, Bitbucket Data Center
+included. It sorts every pull request and commit into AI-assisted, no AI
+(`Assisted-by: none`) and not declared; `--format csv` lists each pull request:
+
+```bash
+commit-check-report --since 2026-10-01 --until 2026-12-31
 ```
 
 Validate a commit message with the Python API, without a subprocess:

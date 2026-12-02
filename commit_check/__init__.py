@@ -173,6 +173,12 @@ DEFAULT_AI_ATTRIBUTION = "ignore"
 DEFAULT_AI_DISCLOSURE_TRAILERS = ["Assisted-by", "Generated-by"]
 # A regex the disclosure's value must match; empty accepts any non-empty value.
 DEFAULT_AI_DISCLOSURE_PATTERN = ""
+# Under "disclose": whether every commit must carry an accepted disclosure
+# trailer, "none" when no tool helped, so that a missing trailer is not read
+# as "no AI". Off by default: most projects disclose only when a tool helped.
+DEFAULT_REQUIRE_AI_DISCLOSURE = False
+#: The value of a disclosure trailer that says no AI tool helped.
+AI_DISCLOSURE_NONE = "none"
 
 
 if TYPE_CHECKING:

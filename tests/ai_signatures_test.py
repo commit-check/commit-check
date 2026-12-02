@@ -1060,3 +1060,11 @@ class TestLinearMatching:
     def test_spaces_around_a_value_still_match(self):
         found = detect_ai_signatures("feat: x\n\nCo-authored-by:   Codex   \n")
         assert [s["tool"] for s in found] == ["OpenAI Codex"]
+
+
+@pytest.mark.parametrize(
+    "trailer", ["Assisted-by: none", "Assisted-by: None ", "Generated-by: NONE"]
+)
+def test_a_none_disclosure_is_no_ai_signature(trailer):
+    """It says no tool helped, so it must not label or reject the commit."""
+    assert detect_ai_signatures(f"fix: typo\n\n{trailer}") == []

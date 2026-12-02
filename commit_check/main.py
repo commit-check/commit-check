@@ -527,6 +527,15 @@ def _get_parser() -> argparse.ArgumentParser:
     )
 
     commit_group.add_argument(
+        "--require-ai-disclosure",
+        type=parse_bool,
+        default=None,
+        metavar="BOOL",
+        help="under --ai-attribution=disclose, require a disclosure trailer on "
+        "every commit, 'Assisted-by: none' when no AI tool helped (true/false)",
+    )
+
+    commit_group.add_argument(
         "--author-email-pattern",
         type=str,
         default=None,

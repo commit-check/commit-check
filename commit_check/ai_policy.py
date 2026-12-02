@@ -18,7 +18,11 @@ import re
 from dataclasses import dataclass
 from functools import lru_cache
 
-from commit_check.ai_signatures import detect_ai_signatures, find_trailers
+from commit_check.ai_signatures import (
+    detect_ai_signatures,
+    find_trailers,
+    is_none_disclosure,
+)
 from commit_check.ai_signatures_data import (
     GENERIC_AI,
     PERSON_TRAILERS,
@@ -49,6 +53,11 @@ class Disclosure:
     def ok(self) -> bool:
         return not self.problem
 
+    @property
+    def says_none(self) -> bool:
+        """Whether it declares that no AI tool helped (``Assisted-by: none``)."""
+        return is_none_disclosure(self.value)
+
 
 @dataclass(frozen=True)
 class AiPolicyReport:
@@ -67,8 +76,18 @@ class AiPolicyReport:
 
     @property
     def disclosed(self) -> bool:
-        """Whether an accepted, well-formed disclosure is present."""
+        """Whether an accepted, well-formed disclosure names a tool."""
+        return any(d.ok and not d.says_none for d in self.disclosures)
+
+    @property
+    def declared(self) -> bool:
+        """Whether an accepted disclosure says either way, ``none`` included."""
         return any(d.ok for d in self.disclosures)
+
+    @property
+    def says_none(self) -> list[Disclosure]:
+        """The disclosures that declare no AI tool helped."""
+        return [d for d in self.disclosures if d.says_none]
 
     @property
     def malformed(self) -> list[Disclosure]:
@@ -117,7 +136,9 @@ def _problem_with(value: str, pattern: str) -> str:
     """Why a disclosure does not count, or ``""`` when it does."""
     if not value:
         return "empty"
-    if pattern and not re.match(pattern, value):
+    # "none" is the one value every project's pattern accepts: it names no
+    # tool, so there is no agent/model to write.
+    if pattern and not is_none_disclosure(value) and not re.match(pattern, value):
         return "pattern"
     return ""
 
@@ -210,8 +231,13 @@ def propose_fix(
         rewrites[signature["matched_text"]] = (
             f"{key}: {_disclosed_value(signature)}" if needed else None
         )
+    rewritten = bool(rewrites)
+    if needed:
+        # A tool helped after all, so "none" is no longer true.
+        for disclosure in report.says_none:
+            rewrites[disclosure.line] = None
     fixed = (rewrite_lines(message, rewrites) if rewrites else None) or message
-    if needed and not rewrites:
+    if needed and not rewritten:
         # Only a vendor's mark says a tool was here, so nothing is rewritten
         # and the disclosure is added. A mark that names no particular tool
         # gives nothing to write after the key.

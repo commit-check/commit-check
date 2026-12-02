@@ -21,6 +21,7 @@ from dataclasses import dataclass
 from functools import lru_cache
 from typing import TYPE_CHECKING
 
+from commit_check import AI_DISCLOSURE_NONE
 from commit_check.ai_signatures_data import ALL_KNOWN_TOOLS as _ALL_KNOWN_TOOLS
 from commit_check.ai_signatures_data import GENERIC_AI, ROLE_CO_AUTHOR, ROLE_DISCLOSURE
 
@@ -207,6 +208,11 @@ def _split_trailer(line: str) -> tuple[str, str]:
     return key.strip(), value.strip()
 
 
+def is_none_disclosure(value: str) -> bool:
+    """Whether a disclosure trailer's *value* says no AI tool helped."""
+    return value.strip().lower() == AI_DISCLOSURE_NONE
+
+
 def detect_ai_signatures(message: str) -> list[dict[str, str]]:
     """Scan *message* for known AI tool signatures.
 
@@ -235,6 +241,10 @@ def detect_ai_signatures(message: str) -> list[dict[str, str]]:
         if kind == "trailer":
             trailer, value = _split_trailer(matched)
         tool = tool_name
+        if role == ROLE_DISCLOSURE and is_none_disclosure(value):
+            # "Assisted-by: none" says no tool helped: it is a disclosure,
+            # not a sign of AI assistance.
+            continue
         if role == ROLE_DISCLOSURE and tool_name == GENERIC_AI.name:
             # The disclosure trailers are matched generically, on their
             # key alone; the value is where the tool is named.

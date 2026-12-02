@@ -1377,3 +1377,29 @@ class TestBodyLineLengthRuleBuilder:
         assert rule.error == "Body lines must be at most 72 characters"
         assert rule.suggest == "Wrap the body at 72 characters"
         assert rule.docs_url == "https://commit-check.com/rules/#cc018"
+
+
+class TestRequireAiDisclosure:
+    """``require_ai_disclosure`` adds to CC014, and only under ``disclose``."""
+
+    def test_it_marks_only_the_disclosure_rule(self):
+        rules = _ai_rules({"ai_attribution": "disclose", "require_ai_disclosure": True})
+        assert rules["ai_disclosure"].required
+        assert not rules["ai_co_author"].required
+
+    def test_it_is_off_by_default(self):
+        assert not _ai_rules({"ai_attribution": "disclose"})["ai_disclosure"].required
+
+    @pytest.mark.parametrize("policy", ["ignore", "forbid"])
+    def test_it_is_refused_under_another_policy(self, policy):
+        with pytest.raises(ConfigError) as excinfo:
+            _ai_rules({"ai_attribution": policy, "require_ai_disclosure": True})
+        assert str(excinfo.value) == (
+            '[commit] require_ai_disclosure needs ai_attribution = "disclose", '
+            f"got {policy!r}"
+        )
+
+    def test_a_value_that_is_not_a_boolean_is_refused(self):
+        with pytest.raises(ConfigError) as excinfo:
+            _ai_rules({"ai_attribution": "disclose", "require_ai_disclosure": "yes"})
+        assert excinfo.value.setting == "[commit] require_ai_disclosure"

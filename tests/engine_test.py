@@ -5468,3 +5468,72 @@ class TestBodyLineLength:
         assert "CC001" in out
         assert "CC018" in out
         assert out.count(self.LONG) == 1
+
+
+class TestRequireAiDisclosure:
+    """``require_ai_disclosure``: every commit says whether a tool helped."""
+
+    @staticmethod
+    def _validate(message, *, required=True, **context):
+        rule = ValidationRule(
+            check="ai_disclosure",
+            value="disclose",
+            allowed=["Assisted-by", "Generated-by"],
+            required=required,
+        )
+        validator = AiAttributionValidator(rule)
+        validator._suppress_output = True
+        result = validator.validate(ValidationContext(stdin_text=message, **context))
+        return result, validator
+
+    def test_a_silent_commit_fails(self):
+        result, validator = self._validate("feat: add flag")
+        assert result == ValidationResult.FAIL
+        assert validator._last_failure["error"] == (
+            "No AI disclosure: every commit must say whether an AI tool "
+            "helped, with Assisted-by or Generated-by"
+        )
+        assert validator._last_failure["suggest"] == (
+            'Add "Assisted-by: <tool>", or "Assisted-by: none" when no AI tool '
+            "helped (set by require_ai_disclosure in the [commit] config)"
+        )
+
+    def test_a_silent_commit_passes_when_not_required(self):
+        result, _ = self._validate("feat: add flag", required=False)
+        assert result == ValidationResult.PASS
+
+    @pytest.mark.parametrize(
+        "trailer",
+        ["Assisted-by: none", "Assisted-by: None", "Generated-by: Rovo Dev"],
+    )
+    def test_a_declared_commit_passes(self, trailer):
+        result, _ = self._validate(f"feat: add flag\n\n{trailer}")
+        assert result == ValidationResult.PASS
+
+    @pytest.mark.parametrize(
+        "message",
+        [
+            "Merge branch 'main' into feat/flag",
+            'Revert "feat: add flag"\n\nThis reverts commit abc1234.',
+            "fixup! feat: add flag",
+        ],
+    )
+    def test_a_commit_git_wrote_is_not_asked(self, message):
+        result, _ = self._validate(message)
+        assert result == ValidationResult.PASS
+
+    def test_a_pull_request_title_is_not_asked(self):
+        result, _ = self._validate("feat: add flag", not_a_commit=True)
+        assert result == ValidationResult.PASS
+
+    def test_none_beside_a_tool_fails_and_drops_none(self):
+        result, validator = self._validate(
+            "feat: add flag\n\nAssisted-by: none\n"
+            "Co-authored-by: Claude <noreply@anthropic.com>"
+        )
+        assert result == ValidationResult.FAIL
+        assert validator._last_failure["error"] == (
+            "Assisted-by: none, but the commit shows AI assistance "
+            "— detected: Claude Code"
+        )
+        assert validator._last_failure["fix"] == "feat: add flag\n\nAssisted-by: Claude"

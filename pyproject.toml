@@ -35,6 +35,8 @@ commit-check = "commit_check.main:main"
 cchk = "commit_check.main:main"  # short alias without clobbering system cc
 # Checks a whole merge or pull request on GitLab CI and Bitbucket Pipelines.
 commit-check-ci = "commit_check.ci:main"
+# Counts the pull requests and commits AI tools helped write, from git history.
+commit-check-report = "commit_check.report:main"
 
 [project.urls]
 Documentation = "https://commit-check.com/"

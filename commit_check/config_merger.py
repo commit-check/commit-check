@@ -17,6 +17,7 @@ from commit_check import (
     DEFAULT_BRANCH_TYPES,
     DEFAULT_COMMIT_TYPES,
     DEFAULT_PUSH_RULES,
+    DEFAULT_REQUIRE_AI_DISCLOSURE,
     DEFAULT_TAG_REGEX,
 )
 from commit_check.config import deep_merge, report_notice
@@ -87,6 +88,7 @@ def get_default_config() -> dict[str, Any]:
             "ai_attribution": DEFAULT_AI_ATTRIBUTION,
             "ai_disclosure_trailers": DEFAULT_AI_DISCLOSURE_TRAILERS.copy(),
             "ai_disclosure_pattern": DEFAULT_AI_DISCLOSURE_PATTERN,
+            "require_ai_disclosure": DEFAULT_REQUIRE_AI_DISCLOSURE,
             "author_email_pattern": "^.+@.+$",
             "author_name_pattern": "",
         },
@@ -207,6 +209,7 @@ class ConfigMerger:
             parse_list,
         ),
         "CCHK_AI_DISCLOSURE_PATTERN": ("commit", "ai_disclosure_pattern", str),
+        "CCHK_REQUIRE_AI_DISCLOSURE": ("commit", "require_ai_disclosure", parse_bool),
         "CCHK_AUTHOR_EMAIL_PATTERN": ("commit", "author_email_pattern", str),
         "CCHK_AUTHOR_NAME_PATTERN": ("commit", "author_name_pattern", str),
         # Branch section
@@ -263,6 +266,7 @@ class ConfigMerger:
         "ai_attribution": ("commit", "ai_attribution"),
         "ai_disclosure_trailers": ("commit", "ai_disclosure_trailers"),
         "ai_disclosure_pattern": ("commit", "ai_disclosure_pattern"),
+        "require_ai_disclosure": ("commit", "require_ai_disclosure"),
         "author_email_pattern": ("commit", "author_email_pattern"),
         "author_name_pattern": ("commit", "author_name_pattern"),
         # Branch section
