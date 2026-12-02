@@ -837,9 +837,7 @@ class RuleBuilder:
         value = self.commit_config.get(
             "require_ai_disclosure", DEFAULT_REQUIRE_AI_DISCLOSURE
         )
-        if not isinstance(value, bool):
-            problem = f"must be true or false, got {value!r}"
-            raise ConfigError(f"{setting} {problem}", setting=setting)
+        # A value that is not true or false was refused by _check_booleans.
         if value and policy != "disclose":
             raise ConfigError(
                 f'{setting} needs ai_attribution = "disclose", got {policy!r}',
