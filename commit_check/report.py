@@ -153,6 +153,8 @@ def _git(*args: str) -> str:
 
 def resolve(rev: str) -> str:
     """*rev* as a commit SHA, so that no option can arrive in its place."""
+    if rev.startswith("-"):
+        raise Stop(f"{rev!r} is not a commit in this repository")
     try:
         return _git(
             "rev-parse", "--verify", "--quiet", "--end-of-options", f"{rev}^{{commit}}"
