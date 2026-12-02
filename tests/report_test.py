@@ -327,3 +327,58 @@ def test_a_gitlab_merge_that_links_its_request(repo, capsys):
         "feat: add m",
         "undeclared",
     )
+
+
+def test_a_tool_named_only_in_a_fixup_still_counts(repo, capsys):
+    repo.merge(
+        ["feat: n\n\nAssisted-by: none", f"fixup! feat: n\n\n{CLAUDE}"],
+        "Merge pull request #12 from o/n",
+        when="2026-10-01T10:00:00Z",
+    )
+    _, out = run(capsys, "--format", "json")
+    (row,) = json.loads(out)["pull_request_list"]
+    assert (row["status"], row["tools"], row["commits"]) == ("ai", ["Claude Code"], 1)
+
+
+def test_a_project_trailer_that_names_a_tool(repo, capsys, tmp_path):
+    (tmp_path / "cchk.toml").write_text(
+        '[commit]\nai_attribution = "disclose"\n'
+        'ai_disclosure_trailers = ["AI-Tool", "Co-authored-by"]\n'
+    )
+    repo.commit(
+        "fix: p (#13)\n\nAI-Tool: Internal Assistant\n"
+        "Co-authored-by: Jane Dev <jane@example.com>",
+        when="2026-10-01T10:00:00Z",
+    )
+    _, out = run(capsys, "--format", "json")
+    (row,) = json.loads(out)["pull_request_list"]
+    assert row["tools"] == ["Internal Assistant"]
+
+
+def test_csv_never_writes_a_formula(repo, capsys):
+    repo.commit('=HYPERLINK("x") (#14)', when="2026-10-01T10:00:00Z")
+    _, out = run(capsys, "--format", "csv")
+    assert out.splitlines()[1].startswith('14,"\'=HYPERLINK(""x"")",')
+
+
+def test_a_shallow_clone_stops(repo, capsys, tmp_path):
+    for day in (1, 2, 3):
+        repo.commit(f"fix: q{day} (#{day})", when=f"2026-10-0{day}T10:00:00Z")
+    clone = tmp_path / "shallow"
+    subprocess.run(
+        ["git", "clone", "--quiet", "--depth=1", f"file://{repo.path}", str(clone)],
+        check=True,
+    )
+    os.chdir(clone)
+    code, out = run(capsys)
+    assert code == 2
+    assert out.startswith("Error: this clone is shallow")
+
+
+def test_an_older_date_on_the_way_does_not_end_the_range(repo, capsys):
+    repo.commit("fix: r (#15)", when="2026-11-10T10:00:00Z")
+    repo.commit("fix: s (#16)", when="2026-09-30T10:00:00Z")
+    repo.commit("fix: t (#17)", when="2026-11-20T10:00:00Z")
+    _, out = run(capsys, "--since", "2026-11-01", "--format", "json")
+    numbers = [r["number"] for r in json.loads(out)["pull_request_list"]]
+    assert numbers == ["17", "15"]

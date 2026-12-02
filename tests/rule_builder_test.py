@@ -1403,3 +1403,17 @@ class TestRequireAiDisclosure:
         with pytest.raises(ConfigError) as excinfo:
             _ai_rules({"ai_attribution": "disclose", "require_ai_disclosure": "yes"})
         assert excinfo.value.setting == "[commit] require_ai_disclosure"
+
+    def test_a_person_trailer_alone_cannot_say_none(self):
+        with pytest.raises(ConfigError) as excinfo:
+            _ai_rules(
+                {
+                    "ai_attribution": "disclose",
+                    "ai_disclosure_trailers": ["Co-authored-by"],
+                    "require_ai_disclosure": True,
+                }
+            )
+        assert str(excinfo.value) == (
+            "[commit] require_ai_disclosure needs a trailer such as Assisted-by "
+            "in ai_disclosure_trailers"
+        )

@@ -2023,6 +2023,17 @@ class AiAttributionValidator(BaseValidator):
             )
             return ValidationResult.FAIL
 
+        if report.says_none and report.disclosed:
+            self._print_failure(
+                report.says_none[0].line,
+                error=(
+                    "The commit says no AI tool helped and also names one: "
+                    + _first_of([d.line for d in report.disclosures if not d.says_none])
+                ),
+                suggest=f"Keep the tool's line and remove {report.says_none[0].line}",
+            )
+            return ValidationResult.FAIL
+
         if not report.undisclosed:
             return ValidationResult.PASS
 

@@ -5537,3 +5537,16 @@ class TestRequireAiDisclosure:
             "— detected: Claude Code"
         )
         assert validator._last_failure["fix"] == "feat: add flag\n\nAssisted-by: Claude"
+
+    def test_none_beside_a_named_tool_fails(self):
+        result, validator = self._validate(
+            "feat: add flag\n\nAssisted-by: none\nGenerated-by: Claude Code"
+        )
+        assert result == ValidationResult.FAIL
+        assert validator._last_failure["error"] == (
+            "The commit says no AI tool helped and also names one: "
+            "Generated-by: Claude Code"
+        )
+        assert validator._last_failure["suggest"] == (
+            "Keep the tool's line and remove Assisted-by: none"
+        )

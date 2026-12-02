@@ -35,7 +35,11 @@ from commit_check.ai_signatures import (
     find_trailers,
     is_none_disclosure,
 )
-from commit_check.ai_signatures_data import GENERIC_AI, ROLE_DISCLOSURE
+from commit_check.ai_signatures_data import (
+    GENERIC_AI,
+    PERSON_TRAILERS,
+    ROLE_DISCLOSURE,
+)
 from commit_check.config import ConfigError
 from commit_check.config_merger import ConfigMerger
 from commit_check.engine import is_merge_subject, is_revert_subject
@@ -77,6 +81,11 @@ _NOT_A_TITLE = re.compile(
     r"|[A-Za-z][\w-]*-by:\s)"
 )
 _SQUASH_SUFFIX = re.compile(r"\(#\d+\)$")
+
+#: A person trailer names a tool only when the catalog says so.
+_PERSON_KEYS = frozenset(key.lower() for key in PERSON_TRAILERS)
+#: What a spreadsheet would read as the start of a formula.
+_FORMULA_START = ("=", "+", "-", "@", "\t", "\r")
 
 _FIELD = "\x1f"
 _RECORD = "\x1e"
@@ -245,9 +254,15 @@ def read_commit(commit: Commit, accepted: list[str]) -> Finding:
     author = detect_ai_author(commit.author_name, commit.author_email)
     if author:
         tools.append(author)
-    says_none = any(
-        is_none_disclosure(value) for _, value, _ in find_trailers(text, accepted)
-    )
+    says_none = False
+    seen = {s["matched_text"] for s in detect_ai_signatures(text)}
+    for key, value, line in find_trailers(text, accepted):
+        if is_none_disclosure(value):
+            says_none = True
+        elif value and line not in seen and key.lower() not in _PERSON_KEYS:
+            # A trailer only this project uses ("AI-Tool: Internal
+            # Assistant") discloses the tool it names, as CC014 reads it.
+            tools.append(value)
     return Finding(sorted(set(tools)), says_none)
 
 
@@ -270,10 +285,16 @@ def _split(commit: Commit) -> tuple[PullRequest | None, list[Commit]]:
     return request, inside
 
 
-def _settle(request: PullRequest, findings: dict[str, Finding]) -> None:
-    """Sort *request* by what its commits, and its merge message, say."""
+def _settle(
+    request: PullRequest, inside: list[Commit], findings: dict[str, Finding]
+) -> None:
+    """Sort *request* by what its commits, and its merge message, say.
+
+    A commit git wrote (a fixup, a merge of the base) is not counted, but a
+    tool it names still shows the pull request had AI help.
+    """
     own = [findings[c.sha] for c in request.commits]
-    tools = {t for f in own for t in f.tools}
+    tools = {t for c in [*inside, *request.commits] for t in findings[c.sha].tools}
     tools.update(findings[request.sha].tools)
     request.tools = sorted(tools)
     if request.tools:
@@ -287,25 +308,36 @@ def build(
 ) -> tuple[list[PullRequest], list[Commit], dict[str, Finding]]:
     """The pull requests merged into *rev* in the range, the commits pushed
     straight to it, and what every commit says."""
-    window = [f"--since={since}"] if since else []
+    # --since would stop the walk at the first older commit; a merge
+    # recorded with an earlier date than its parent's would end it early.
+    window = [f"--since-as-filter={since}"] if since else []
     window += [f"--until={until}"] if until else []
     requests: list[PullRequest] = []
     direct: list[Commit] = []
     findings: dict[str, Finding] = {}
 
-    for commit in git_log("--first-parent", *window, resolve(rev), "--"):
+    tip = resolve(rev)
+    if _git("rev-parse", "--is-shallow-repository").strip() == "true":
+        raise Stop(
+            "this clone is shallow, so its history ends early and the counts "
+            "would be short: run git fetch --unshallow, or clone with full "
+            "depth (GIT_DEPTH: 0 on GitLab, clone: depth: full on Bitbucket)"
+        )
+    merged: list[tuple[PullRequest, list[Commit]]] = []
+    for commit in git_log("--first-parent", *window, tip, "--"):
         request, inside = _split(commit)
         if request is None:
             direct.append(commit)
         else:
             requests.append(request)
+            merged.append((request, inside))
         # A merge's own message can carry trailers too (GitLab copies the
         # description into it).
         for item in [commit, *inside]:
             findings[item.sha] = read_commit(item, accepted)
 
-    for request in requests:
-        _settle(request, findings)
+    for request, inside in merged:
+        _settle(request, inside, findings)
     return requests, direct, findings
 
 
@@ -397,6 +429,11 @@ def request_rows(requests: list[PullRequest]) -> list[dict[str, object]]:
     ]
 
 
+def _inert(text: str) -> str:
+    """*text* as a spreadsheet shows it, never as a formula it runs."""
+    return f"'{text}" if text.startswith(_FORMULA_START) else text
+
+
 def render_csv(requests: list[PullRequest]) -> str:
     out = io.StringIO()
     writer = csv.writer(out, lineterminator="\n")
@@ -405,7 +442,7 @@ def render_csv(requests: list[PullRequest]) -> str:
         writer.writerow(
             [
                 row["number"],
-                row["title"],
+                _inert(str(row["title"])),
                 row["merged"],
                 row["sha"],
                 row["status"],
