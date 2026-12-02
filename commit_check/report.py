@@ -26,6 +26,7 @@ import sys
 from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass, field
+from datetime import datetime
 
 from commit_check import BOLD, DEFAULT_AI_DISCLOSURE_TRAILERS, DIM, RESET_COLOR
 from commit_check.ai_signatures import (
@@ -172,6 +173,8 @@ def git_log(*args: str) -> list[Commit]:
         if not record:
             continue
         sha, parents, date, name, email, message = record.split(_FIELD, 5)
+        # Newer git writes UTC as "Z", older as "+00:00": one form for all.
+        date = datetime.fromisoformat(date).isoformat()
         commits.append(Commit(sha, parents.split(), date, name, email, message.strip()))
     return commits
 
