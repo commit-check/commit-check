@@ -137,9 +137,10 @@ class PullRequest:
     status: str = UNDECLARED
 
 
-def _git(*args: str) -> str:
+def _git(*args: str, stdin: str | None = None) -> str:
     result = subprocess.run(
         ["git", *args],
+        input=stdin,
         capture_output=True,
         text=True,
         encoding="utf-8",
@@ -152,12 +153,19 @@ def _git(*args: str) -> str:
 
 
 def resolve(rev: str) -> str:
-    """*rev* as a commit SHA, so that no option can arrive in its place."""
-    if rev.startswith("-"):
-        raise Stop(f"{rev!r} is not a commit in this repository")
+    """*rev* as a commit SHA.
+
+    The revision reaches git on standard input, never on the command line,
+    where git reads only revisions: a value such as ``--output=<file>``
+    cannot arrive in place of one as an option.
+    """
     try:
         return _git(
-            "rev-parse", "--verify", "--quiet", "--end-of-options", f"{rev}^{{commit}}"
+            "rev-list",
+            "--no-walk",
+            "--max-count=1",
+            "--stdin",
+            stdin=f"{rev}^{{commit}}\n",
         ).strip()
     except Stop:
         raise Stop(f"{rev!r} is not a commit in this repository") from None
