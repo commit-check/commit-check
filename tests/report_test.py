@@ -280,7 +280,14 @@ def test_all_history_is_named(repo, capsys):
 def test_a_bad_revision_stops(repo, capsys):
     code, out = run(capsys, "--rev", "no-such-branch")
     assert code == 2
-    assert out.startswith("Error: ")
+    assert out == "Error: 'no-such-branch' is not a commit in this repository\n"
+
+
+def test_an_option_in_place_of_a_revision_is_refused(repo, capsys, tmp_path):
+    code, out = run(capsys, f"--rev=--output={tmp_path / 'x'}")
+    assert code == 2
+    assert out.startswith("Error: '--output=")
+    assert not (tmp_path / "x").exists()
 
 
 def test_a_bad_config_stops(repo, capsys, tmp_path):

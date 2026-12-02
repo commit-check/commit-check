@@ -75,7 +75,7 @@ _NOT_A_TITLE = re.compile(
     r"^(?:\* commit |commit [0-9a-f]{7,}|Squashed commit|Merge in |See merge request "
     r"|[A-Za-z][\w-]*-by:\s)"
 )
-_SQUASH_SUFFIX = re.compile(r"\s*\(#\d+\)$")
+_SQUASH_SUFFIX = re.compile(r"\(#\d+\)$")
 
 _FIELD = "\x1f"
 _RECORD = "\x1e"
@@ -136,10 +136,9 @@ class PullRequest:
     status: str = UNDECLARED
 
 
-def git_log(*args: str) -> list[Commit]:
-    """The commits ``git log`` lists for *args*, newest first."""
+def _git(*args: str) -> str:
     result = subprocess.run(
-        ["git", "log", f"--format={_LOG_FORMAT}", *args],
+        ["git", *args],
         capture_output=True,
         text=True,
         encoding="utf-8",
@@ -147,9 +146,28 @@ def git_log(*args: str) -> list[Commit]:
         check=False,
     )
     if result.returncode != 0:
-        raise Stop(result.stderr.strip() or "git log failed")
+        raise Stop(result.stderr.strip() or f"git {args[0]} failed")
+    return result.stdout
+
+
+def resolve(rev: str) -> str:
+    """*rev* as a commit SHA, so that no option can arrive in its place."""
+    try:
+        return _git(
+            "rev-parse", "--verify", "--quiet", "--end-of-options", f"{rev}^{{commit}}"
+        ).strip()
+    except Stop:
+        raise Stop(f"{rev!r} is not a commit in this repository") from None
+
+
+def git_log(*args: str) -> list[Commit]:
+    """The commits ``git log`` lists for *args*, newest first.
+
+    Every revision in *args* is a SHA git itself printed.
+    """
+    output = _git("log", f"--format={_LOG_FORMAT}", *args)
     commits = []
-    for record in result.stdout.split(_RECORD):
+    for record in output.split(_RECORD):
         record = record.lstrip("\n")
         if not record:
             continue
@@ -178,7 +196,7 @@ def request_title(commit: Commit) -> str:
     """
     subject = commit.subject
     if len(commit.parents) < 2 and not _FORGE_SUBJECT.match(subject):
-        return _SQUASH_SUFFIX.sub("", subject)
+        return _SQUASH_SUFFIX.sub("", subject).rstrip()
     body = commit.message.split("\n", 1)[1] if "\n" in commit.message else ""
     for line in body.splitlines():
         line = line.strip()
@@ -220,6 +238,37 @@ def read_commit(commit: Commit, accepted: list[str]) -> Finding:
     return Finding(sorted(set(tools)), says_none)
 
 
+def _split(commit: Commit) -> tuple[PullRequest | None, list[Commit]]:
+    """The pull request a first-parent *commit* merged, and its commits.
+
+    A merge brings the commits of its second parent; a squash that names
+    its pull request is that pull request's only commit; anything else
+    reached the branch directly, and is no pull request.
+    """
+    number = request_number(commit)
+    merge = len(commit.parents) > 1
+    if not merge and not number:
+        return None, []
+    inside = git_log(f"{commit.parents[0]}..{commit.parents[1]}", "--") if merge else []
+    request = PullRequest(number, request_title(commit), commit.date, commit.sha)
+    request.commits = [c for c in inside if not c.written_by_git]
+    if not merge:
+        request.commits = [commit]
+    return request, inside
+
+
+def _settle(request: PullRequest, findings: dict[str, Finding]) -> None:
+    """Sort *request* by what its commits, and its merge message, say."""
+    own = [findings[c.sha] for c in request.commits]
+    tools = {t for f in own for t in f.tools}
+    tools.update(findings[request.sha].tools)
+    request.tools = sorted(tools)
+    if request.tools:
+        request.status = AI
+    elif own and all(f.status == NONE for f in own):
+        request.status = NONE
+
+
 def build(
     rev: str, since: str | None, until: str | None, accepted: list[str]
 ) -> tuple[list[PullRequest], list[Commit], dict[str, Finding]]:
@@ -231,37 +280,19 @@ def build(
     direct: list[Commit] = []
     findings: dict[str, Finding] = {}
 
-    for commit in git_log("--first-parent", *window, rev, "--"):
-        number = request_number(commit)
-        if len(commit.parents) > 1:
-            inside = git_log(f"{commit.parents[0]}..{commit.parents[1]}", "--")
-        elif number:
-            inside = []
-        else:
+    for commit in git_log("--first-parent", *window, resolve(rev), "--"):
+        request, inside = _split(commit)
+        if request is None:
             direct.append(commit)
-            continue
-        request = PullRequest(number, request_title(commit), commit.date, commit.sha)
-        # A squash is the pull request's only commit; a merge's own message
-        # can carry trailers too (GitLab copies the description into it).
-        request.commits = [c for c in inside if not c.written_by_git] or (
-            [] if len(commit.parents) > 1 else [commit]
-        )
-        requests.append(request)
+        else:
+            requests.append(request)
+        # A merge's own message can carry trailers too (GitLab copies the
+        # description into it).
         for item in [commit, *inside]:
             findings[item.sha] = read_commit(item, accepted)
 
-    for commit in direct:
-        findings[commit.sha] = read_commit(commit, accepted)
-
     for request in requests:
-        own = [findings[c.sha] for c in request.commits]
-        tools = {t for f in own for t in f.tools}
-        tools.update(findings[request.sha].tools)
-        request.tools = sorted(tools)
-        if request.tools:
-            request.status = AI
-        elif own and all(f.status == NONE for f in own):
-            request.status = NONE
+        _settle(request, findings)
     return requests, direct, findings
 
 

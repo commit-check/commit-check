@@ -222,30 +222,42 @@ def propose_fix(
         return None
     key = accepted[0]
     needed = not report.disclosed
-    rewrites: dict[str, str | None] = {}
-    for signature in (
-        *report.co_author_lines,
-        *report.signoff_lines,
-        *report.other_disclosures,
-    ):
-        rewrites[signature["matched_text"]] = (
+    rewrites: dict[str, str | None] = {
+        signature["matched_text"]: (
             f"{key}: {_disclosed_value(signature)}" if needed else None
         )
+        for signature in (
+            *report.co_author_lines,
+            *report.signoff_lines,
+            *report.other_disclosures,
+        )
+    }
     rewritten = bool(rewrites)
     if needed:
         # A tool helped after all, so "none" is no longer true.
-        for disclosure in report.says_none:
-            rewrites[disclosure.line] = None
+        rewrites.update(dict.fromkeys((d.line for d in report.says_none), None))
     fixed = (rewrite_lines(message, rewrites) if rewrites else None) or message
     if needed and not rewritten:
-        # Only a vendor's mark says a tool was here, so nothing is rewritten
-        # and the disclosure is added. A mark that names no particular tool
-        # gives nothing to write after the key.
-        tools = list(dict.fromkeys(s["tool"] for s in report.stamps))
-        if GENERIC_AI.name in tools:
+        appended = _append_stamp_disclosures(fixed, report, key)
+        if appended is None:
             return None
-        for tool in tools:
-            fixed = append_trailer(fixed, f"{key}: {tool}")
+        fixed = appended
     if fixed == message or not analyze(fixed, accepted, pattern).compliant:
         return None
     return fixed
+
+
+def _append_stamp_disclosures(
+    message: str, report: AiPolicyReport, key: str
+) -> str | None:
+    """*message* with a disclosure for every tool only a vendor's mark names.
+
+    Nothing is rewritten then, and the disclosure is added. A mark that
+    names no particular tool gives nothing to write after the key.
+    """
+    tools = list(dict.fromkeys(s["tool"] for s in report.stamps))
+    if GENERIC_AI.name in tools:
+        return None
+    for tool in tools:
+        message = append_trailer(message, f"{key}: {tool}")
+    return message
