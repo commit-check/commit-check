@@ -115,6 +115,8 @@ class AiPolicyReport:
             or self.malformed
             or self.co_author_lines
             or self.signoff_lines
+            # "none" beside a tool contradicts itself.
+            or (self.says_none and self.disclosed)
         )
 
 
@@ -233,9 +235,8 @@ def propose_fix(
         )
     }
     rewritten = bool(rewrites)
-    if needed:
-        # A tool helped after all, so "none" is no longer true.
-        rewrites.update(dict.fromkeys((d.line for d in report.says_none), None))
+    # Every way to fall short shows a tool helped, so "none" is not true.
+    rewrites.update(dict.fromkeys((d.line for d in report.says_none), None))
     fixed = (rewrite_lines(message, rewrites) if rewrites else None) or message
     if needed and not rewritten:
         appended = _append_stamp_disclosures(fixed, report, key)

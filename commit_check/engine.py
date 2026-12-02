@@ -29,6 +29,7 @@ from commit_check.ai_signatures import (
     detect_ai_author,
     detect_ai_signatures,
 )
+from commit_check.ai_signatures_data import PERSON_TRAILER_KEYS
 from commit_check.fixes import (
     fix_branch_type,
     fix_conventional_header,
@@ -1978,11 +1979,13 @@ class AiAttributionValidator(BaseValidator):
         return not (
             is_merge_subject(subject)
             or is_revert_subject(subject)
-            or subject.startswith(("fixup!", "squash!", "amend!"))
+            or is_autosquash_subject(subject)
         )
 
     def _fail_undeclared(self, accepted: list[str], subject: str) -> ValidationResult:
-        key = accepted[0]
+        # "Co-authored-by: none" credits nobody, so the advice names a
+        # trailer that can say none; the config is refused without one.
+        key = next(k for k in accepted if k.lower() not in PERSON_TRAILER_KEYS)
         self._print_failure(
             subject,
             error=(

@@ -22,7 +22,7 @@ from commit_check import (
     GIT_REVERT_SUBJECT_PATTERN,
 )
 from commit_check.agent_config import ALLOWLISTS
-from commit_check.ai_signatures_data import PERSON_TRAILERS
+from commit_check.ai_signatures_data import PERSON_TRAILER_KEYS
 from commit_check.config import ConfigError, report_notice
 from commit_check.config_merger import get_default_config
 from commit_check.rules_catalog import (
@@ -69,10 +69,6 @@ _CHECKS_BY_LOWER_ID = {
     for entry in RULES_BY_CHECK.values()
     if entry.rule_id
 }
-
-
-#: Trailers that credit a person, which cannot say that no tool helped.
-_PERSON_TRAILER_KEYS = frozenset(key.lower() for key in PERSON_TRAILERS)
 
 
 @dataclass(frozen=True)
@@ -844,7 +840,7 @@ class RuleBuilder:
                 setting=setting,
             )
         if value and all(
-            t.lower() in _PERSON_TRAILER_KEYS for t in self._ai_disclosure_trailers()
+            t.lower() in PERSON_TRAILER_KEYS for t in self._ai_disclosure_trailers()
         ):
             # "Co-authored-by: none" credits nobody, so a commit no tool
             # helped would have no line it could write.

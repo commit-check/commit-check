@@ -382,3 +382,42 @@ def test_an_older_date_on_the_way_does_not_end_the_range(repo, capsys):
     _, out = run(capsys, "--since", "2026-11-01", "--format", "json")
     numbers = [r["number"] for r in json.loads(out)["pull_request_list"]]
     assert numbers == ["17", "15"]
+
+
+def test_a_message_with_control_characters_is_read_whole(repo, capsys):
+    repo.commit("fix: u (#18)\n\nraw \x1e and \x1f bytes", when="2026-10-01T10:00:00Z")
+    _, out = run(capsys, "--format", "json")
+    (row,) = json.loads(out)["pull_request_list"]
+    assert (row["number"], row["title"]) == ("18", "fix: u")
+
+
+def test_an_octopus_merge_reads_every_branch(repo, capsys):
+    when = "2026-10-01T10:00:00Z"
+    for name, text in (
+        ("one", "feat: v\n\nAssisted-by: none"),
+        ("two", f"feat: w\n\n{CLAUDE}"),
+    ):
+        repo.git("checkout", "--quiet", "-b", name, "main")
+        repo.commit(text, when=when)
+    repo.git("checkout", "--quiet", "main")
+    repo.git(
+        "merge",
+        "--quiet",
+        "--no-ff",
+        "one",
+        "two",
+        "-m",
+        "Merge pull request #19 from o/v",
+        when=when,
+    )
+    _, out = run(capsys, "--format", "json")
+    (row,) = json.loads(out)["pull_request_list"]
+    assert (row["status"], row["tools"], row["commits"]) == ("ai", ["Claude Code"], 2)
+
+
+def test_a_fixup_squash_is_not_counted(repo, capsys):
+    repo.commit(f"fixup! feat: n (#12)\n\n{CLAUDE}", when="2026-10-01T10:00:00Z")
+    _, out = run(capsys, "--format", "json")
+    data = json.loads(out)
+    (row,) = data["pull_request_list"]
+    assert (row["tools"], row["commits"]) == (["Claude Code"], 0)

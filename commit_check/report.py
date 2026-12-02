@@ -37,12 +37,16 @@ from commit_check.ai_signatures import (
 )
 from commit_check.ai_signatures_data import (
     GENERIC_AI,
-    PERSON_TRAILERS,
+    PERSON_TRAILER_KEYS,
     ROLE_DISCLOSURE,
 )
 from commit_check.config import ConfigError
 from commit_check.config_merger import ConfigMerger
-from commit_check.engine import is_merge_subject, is_revert_subject
+from commit_check.engine import (
+    is_autosquash_subject,
+    is_merge_subject,
+    is_revert_subject,
+)
 from commit_check.main import _VersionAction
 
 #: What a pull request or commit is, as the report sorts it.
@@ -82,14 +86,13 @@ _NOT_A_TITLE = re.compile(
 )
 _SQUASH_SUFFIX = re.compile(r"\(#\d+\)$")
 
-#: A person trailer names a tool only when the catalog says so.
-_PERSON_KEYS = frozenset(key.lower() for key in PERSON_TRAILERS)
 #: What a spreadsheet would read as the start of a formula.
 _FORMULA_START = ("=", "+", "-", "@", "\t", "\r")
 
-_FIELD = "\x1f"
-_RECORD = "\x1e"
-_LOG_FORMAT = _FIELD.join(["%H", "%P", "%cI", "%aN", "%aE", "%B"]) + _RECORD
+#: Fields end in NUL, and ``git log -z`` ends each commit in one: no
+#: commit message can hold a NUL, so none can break a record in two.
+_FIELDS = ("%H", "%P", "%cI", "%aN", "%aE", "%B")
+_LOG_FORMAT = "%x00".join(_FIELDS)
 
 
 class Stop(Exception):
@@ -117,7 +120,7 @@ class Commit:
             len(self.parents) > 1
             or is_merge_subject(subject)
             or is_revert_subject(subject)
-            or subject.startswith(("fixup!", "squash!", "amend!"))
+            or is_autosquash_subject(subject)
         )
 
 
@@ -185,13 +188,12 @@ def git_log(*args: str) -> list[Commit]:
 
     Every revision in *args* is a SHA git itself printed.
     """
-    output = _git("log", f"--format={_LOG_FORMAT}", *args)
+    output = _git("log", "-z", f"--format={_LOG_FORMAT}", *args)
+    values = output.split("\0")
+    width = len(_FIELDS)
     commits = []
-    for record in output.split(_RECORD):
-        record = record.lstrip("\n")
-        if not record:
-            continue
-        sha, parents, date, name, email, message = record.split(_FIELD, 5)
+    for start in range(0, len(values) - width + 1, width):
+        sha, parents, date, name, email, message = values[start : start + width]
         # Newer git writes UTC as "Z", older as "+00:00": one form for all.
         date = datetime.fromisoformat(date).isoformat()
         commits.append(Commit(sha, parents.split(), date, name, email, message.strip()))
@@ -259,7 +261,7 @@ def read_commit(commit: Commit, accepted: list[str]) -> Finding:
     for key, value, line in find_trailers(text, accepted):
         if is_none_disclosure(value):
             says_none = True
-        elif value and line not in seen and key.lower() not in _PERSON_KEYS:
+        elif value and line not in seen and key.lower() not in PERSON_TRAILER_KEYS:
             # A trailer only this project uses ("AI-Tool: Internal
             # Assistant") discloses the tool it names, as CC014 reads it.
             tools.append(value)
@@ -269,19 +271,25 @@ def read_commit(commit: Commit, accepted: list[str]) -> Finding:
 def _split(commit: Commit) -> tuple[PullRequest | None, list[Commit]]:
     """The pull request a first-parent *commit* merged, and its commits.
 
-    A merge brings the commits of its second parent; a squash that names
-    its pull request is that pull request's only commit; anything else
-    reached the branch directly, and is no pull request.
+    A merge brings the commits of its other parents (an octopus merge has
+    several); a squash that names its pull request is that pull request's
+    only commit; anything else reached the branch directly, and is no pull
+    request.
     """
     number = request_number(commit)
-    merge = len(commit.parents) > 1
-    if not merge and not number:
+    merged = commit.parents[1:]
+    if not merged and not number:
         return None, []
-    inside = git_log(f"{commit.parents[0]}..{commit.parents[1]}", "--") if merge else []
     request = PullRequest(number, request_title(commit), commit.date, commit.sha)
+    if not merged:
+        # Bitbucket Data Center words a squash like a merge, so only a
+        # fixup or revert squash is one git wrote.
+        subject = commit.subject
+        if not (is_autosquash_subject(subject) or is_revert_subject(subject)):
+            request.commits = [commit]
+        return request, []
+    inside = git_log(*merged, f"^{commit.parents[0]}", "--")
     request.commits = [c for c in inside if not c.written_by_git]
-    if not merge:
-        request.commits = [commit]
     return request, inside
 
 

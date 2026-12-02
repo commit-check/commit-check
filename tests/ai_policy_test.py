@@ -248,3 +248,16 @@ class TestNoneDisclosure:
         assert fix_for(message) == (
             f"feat: add x\n\n{CLAUDE_STAMP}\n\nAssisted-by: Claude Code"
         )
+
+    def test_none_beside_a_named_tool_is_not_compliant(self):
+        report = analyze(
+            "feat: add x\n\nAssisted-by: none\nGenerated-by: Claude Code", ACCEPTED
+        )
+        assert not report.compliant
+
+    def test_the_fix_drops_none_beside_a_named_tool(self):
+        message = (
+            "feat: add x\n\nAssisted-by: none\nGenerated-by: Claude Code\n"
+            f"{CLAUDE_CO_AUTHOR}"
+        )
+        assert fix_for(message) == "feat: add x\n\nGenerated-by: Claude Code"

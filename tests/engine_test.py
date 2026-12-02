@@ -5498,6 +5498,23 @@ class TestRequireAiDisclosure:
             "helped (set by require_ai_disclosure in the [commit] config)"
         )
 
+    def test_a_lookalike_fixup_subject_is_still_asked(self):
+        result, _ = self._validate("fixup!! feat: add flag")
+        assert result == ValidationResult.FAIL
+
+    def test_the_advice_names_a_trailer_that_can_say_none(self):
+        rule = ValidationRule(
+            check="ai_disclosure",
+            value="disclose",
+            allowed=["Co-authored-by", "Assisted-by"],
+            required=True,
+        )
+        validator = AiAttributionValidator(rule)
+        validator._suppress_output = True
+        result = validator.validate(ValidationContext(stdin_text="feat: add flag"))
+        assert result == ValidationResult.FAIL
+        assert '"Assisted-by: none"' in validator._last_failure["suggest"]
+
     def test_a_silent_commit_passes_when_not_required(self):
         result, _ = self._validate("feat: add flag", required=False)
         assert result == ValidationResult.PASS

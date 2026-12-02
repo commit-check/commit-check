@@ -104,6 +104,8 @@ class KnownAiTool:
 
 #: Trailers whose value credits a person who wrote part of the change.
 PERSON_TRAILERS = ("Co-authored-by", "Co-developed-by")
+#: The same keys lowercased, to compare a trailer key against.
+PERSON_TRAILER_KEYS = frozenset(key.lower() for key in PERSON_TRAILERS)
 
 #: Trailers that credit a person with some other part in the change: a
 #: review, a test, the idea for it. A tool named in one is a mark of its
