@@ -30,7 +30,7 @@ Add the following snippet to the script section of your `bitbucket-pipelines.yml
 | FILES | Check the files every commit changes against the `[files]` rules. Default: `false`. |
 | PR_TITLE | Check the pull request title against the commit message rules. Needs `BITBUCKET_ACCESS_TOKEN`. Default: `false`. |
 | PR_BODY_AI_ATTRIBUTION | Check the pull request description against the AI attribution rules. Needs `BITBUCKET_ACCESS_TOKEN`. Default: `false`. |
-| BITBUCKET_ACCESS_TOKEN | An access token with the **Pull requests: Read** scope. Bitbucket does not pass a pull request's title or description to the step, so the pipe reads them from the Bitbucket API. Only needed for `PR_TITLE` and `PR_BODY_AI_ATTRIBUTION`. |
+| BITBUCKET_ACCESS_TOKEN | An access token with the **Pull requests: Read** scope. Bitbucket does not pass a pull request's title or description to the step, so the pipe reads them from the Bitbucket API. Only needed for `PR_TITLE`, `PR_BODY_AI_ATTRIBUTION` and the `[pull_request]` description rules (CC502 and CC503) in `cchk.toml`. |
 
 ## Details
 

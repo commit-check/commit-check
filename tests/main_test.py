@@ -310,6 +310,16 @@ class TestStdinReader:
 
     @pytest.mark.real_stdin_gate
     @pytest.mark.skipif(sys.platform == "win32", reason="select() needs POSIX")
+    def test_piped_content_can_be_read_as_given(self, monkeypatch):
+        read_fd, write_fd = os.pipe()
+        os.write(write_fd, b"    indented\n")
+        os.close(write_fd)
+        with os.fdopen(read_fd, "r") as fake_stdin:
+            monkeypatch.setattr(sys, "stdin", fake_stdin)
+            assert StdinReader.read_piped_input(strip=False) == "    indented\n"
+
+    @pytest.mark.real_stdin_gate
+    @pytest.mark.skipif(sys.platform == "win32", reason="select() needs POSIX")
     def test_dev_null_stdin_reads_as_nothing_promptly(self, monkeypatch):
         """`< /dev/null` is immediate EOF: readable, empty, no hang."""
         with open(os.devnull, "r") as fake_stdin:
@@ -2470,6 +2480,153 @@ class TestLastResortErrorIsNeverBlank:
         monkeypatch.setattr("sys.argv", [CMD, "-m", "--no-banner"])
         assert main() == 1
         assert capsys.readouterr().err == expected
+
+
+class TestPrBody:
+    """``--pr-body``: every rule a pull or merge request description can meet."""
+
+    @staticmethod
+    def _config(tmp_path, extra=""):
+        config = tmp_path / "cchk.toml"
+        config.write_text(
+            '[commit]\nai_attribution = "forbid"\n\n'
+            "[pull_request]\n"
+            'ai_declaration_checkboxes = ["No AI tools were used", "AI tools were used"]\n'
+            "require_issue_reference = true\n" + extra
+        )
+        return str(config)
+
+    def _run_json(self, mocker, capsys, monkeypatch, text, *argv):
+        mocker.patch("sys.stdin.isatty", return_value=False)
+        mocker.patch("sys.stdin.read", return_value=text)
+        monkeypatch.setattr("sys.argv", [CMD, "--format", "json", *argv])
+        rc = main()
+        return rc, json.loads(capsys.readouterr().out)
+
+    def test_the_ai_rules_and_the_pull_request_rules_run(
+        self, mocker, capsys, monkeypatch, pinned_author, tmp_path
+    ):
+        rc, data = self._run_json(
+            mocker,
+            capsys,
+            monkeypatch,
+            "Adds a parser. Fixes #12\n\n- [x] No AI tools were used\n",
+            "--pr-body",
+            "--config",
+            self._config(tmp_path),
+        )
+        assert rc == 0
+        assert sorted(c["rule_id"] for c in data["checks"]) == [
+            "CC013",
+            "CC501",
+            "CC502",
+        ]
+
+    def test_a_description_without_an_issue_fails(
+        self, mocker, capsys, monkeypatch, pinned_author, tmp_path
+    ):
+        rc, data = self._run_json(
+            mocker,
+            capsys,
+            monkeypatch,
+            "Adds a parser.\n\n- [x] No AI tools were used\n",
+            "--pr-body",
+            "--config",
+            self._config(tmp_path),
+        )
+        assert rc == 1
+        assert [c["rule_id"] for c in data["checks"] if c["status"] == "fail"] == [
+            "CC502"
+        ]
+
+    def test_a_first_line_indented_as_code_keeps_its_indent(
+        self, mocker, capsys, monkeypatch, pinned_author, tmp_path
+    ):
+        """Piped text is not stripped, so the indent still makes it code."""
+        config = tmp_path / "cchk.toml"
+        config.write_text("[pull_request]\ndescription_min_length = 1\n")
+        rc, data = self._run_json(
+            mocker,
+            capsys,
+            monkeypatch,
+            "    # explanation\n",
+            "--pr-body",
+            "--config",
+            str(config),
+        )
+        assert rc == 0
+        assert [(c["rule_id"], c["status"]) for c in data["checks"]] == [
+            ("CC503", "pass")
+        ]
+
+    @pytest.mark.parametrize("piped", ["", "\n"])
+    def test_an_empty_description_names_no_issue(
+        self, mocker, capsys, monkeypatch, pinned_author, tmp_path, piped
+    ):
+        """It is not read from HEAD, whose message may name one."""
+        head = mocker.patch(
+            "commit_check.engine.get_commit_info", return_value="fix: x (#3)"
+        )
+        rc, data = self._run_json(
+            mocker,
+            capsys,
+            monkeypatch,
+            piped,
+            "--pr-body",
+            "--config",
+            self._config(tmp_path),
+        )
+        assert rc == 1
+        assert "CC502" in [
+            c["rule_id"] for c in data["checks"] if c["status"] == "fail"
+        ]
+        head.assert_not_called()
+
+    def test_ai_attribution_only_leaves_the_issue_reference_out(
+        self, mocker, capsys, monkeypatch, pinned_author, tmp_path
+    ):
+        """--ai-attribution-only keeps the rules it shipped with."""
+        rc, data = self._run_json(
+            mocker,
+            capsys,
+            monkeypatch,
+            "Adds a parser.\n\n- [x] No AI tools were used\n",
+            "--ai-attribution-only",
+            "--config",
+            self._config(tmp_path),
+        )
+        assert rc == 0
+        assert "CC502" not in [c["rule_id"] for c in data["checks"]]
+
+    def test_a_commit_is_not_asked_for_an_issue(
+        self, mocker, capsys, monkeypatch, pinned_author, tmp_path
+    ):
+        rc, data = self._run_json(
+            mocker,
+            capsys,
+            monkeypatch,
+            "feat: add a parser\n",
+            "--message",
+            "--config",
+            self._config(tmp_path),
+        )
+        assert rc == 0
+        assert "CC502" not in [c["rule_id"] for c in data["checks"]]
+
+    @pytest.mark.parametrize(
+        "argv",
+        [
+            ["--pr-body", "--pr-title"],
+            ["--pr-body", "--rev", "HEAD"],
+            ["--pr-body", "msg.txt"],
+        ],
+    )
+    def test_it_names_its_own_text(self, monkeypatch, capsys, argv):
+        monkeypatch.setattr("sys.argv", [CMD, *argv])
+        with pytest.raises(SystemExit) as exc:
+            main()
+        assert exc.value.code == 2
+        assert "--pr-" in capsys.readouterr().err
 
 
 class TestAiAttributionOnly:

@@ -21,8 +21,10 @@ from commit_check.engine import (
     BranchValidator,
     CommitMessageValidator,
     CommitTypeValidator,
+    DescriptionLengthValidator,
     FilesValidator,
     ForcePushValidator,
+    IssueReferenceValidator,
     MergeBaseValidator,
     SignoffValidator,
     SubjectCapitalizationValidator,
@@ -38,6 +40,8 @@ from commit_check.engine import (
     is_merge_subject,
     is_revert_subject,
     long_body_lines,
+    own_words,
+    visible_text,
 )
 from commit_check.rule_builder import RuleBuilder, ValidationRule
 from commit_check.rules_catalog import RULES_BY_CHECK
@@ -5254,6 +5258,315 @@ class TestAiDeclarationValidator:
             config={"commit": {"ignore_authors": ["dependabot[bot]"]}},
         )
         assert validator.validate(context) == ValidationResult.SKIP
+
+
+def _reference(text, pattern=None):
+    section = {"require_issue_reference": True}
+    if pattern:
+        section["issue_reference_pattern"] = pattern
+    rule = next(
+        r
+        for r in RuleBuilder({"pull_request": section}).build_all_rules()
+        if r.check == "issue_reference"
+    )
+    validator = IssueReferenceValidator(rule)
+    validator._suppress_output = True
+    result = validator.validate(ValidationContext(stdin_text=text))
+    return result, validator
+
+
+class TestIssueReferenceValidator:
+    """CC502: a pull request description names an issue."""
+
+    @pytest.mark.parametrize(
+        "text, found",
+        [
+            ("Fixes #123", "#123"),
+            ("(#7) tidy up", "#7"),
+            ("Part of GH-42.", "GH-42"),
+            ("Closes octo-org/octo-repo#9", "octo-org/octo-repo#9"),
+            ("See group/sub.group/project#15", "group/sub.group/project#15"),
+            (
+                "https://github.com/commit-check/commit-check/issues/733",
+                "https://github.com/commit-check/commit-check/issues/733",
+            ),
+            (
+                "Closes https://gitlab.com/g/p/-/issues/4",
+                "https://gitlab.com/g/p/-/issues/4",
+            ),
+            (
+                "https://gitlab.com/g/p/-/work_items/5",
+                "https://gitlab.com/g/p/-/work_items/5",
+            ),
+            (
+                "https://bitbucket.org/ws/repo/issues/12/login-fails",
+                "https://bitbucket.org/ws/repo/issues/12",
+            ),
+            (
+                "https://acme.atlassian.net/browse/PROJ-88",
+                "https://acme.atlassian.net/browse/PROJ-88",
+            ),
+        ],
+    )
+    def test_a_reference_passes(self, text, found):
+        result, validator = _reference(f"Adds the login form.\n\n{text}\n")
+        assert result == ValidationResult.PASS
+        assert validator._checked_value == found
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "",
+            "Adds the login form.",
+            # Look like a key or a number, but name no issue.
+            "Reads UTF-8 and checks SHA-256, see ISO-8601.",
+            "Escapes &#123; in the output.",
+            "Jumps to https://example.com/#12 and docs/#3.",
+            "Opened as https://github.com/o/r/pull/12.",
+            # A template's own example is not the author's reference.
+            "<!-- Write Fixes #123 to close an issue -->\nAdds the form.",
+            "Use `Fixes #123` to close an issue.",
+            "```\nFixes #123\n```\nAdds the form.",
+        ],
+    )
+    def test_no_reference_fails(self, text):
+        result, validator = _reference(text)
+        assert result == ValidationResult.FAIL
+        assert validator._last_failure["error"] == (
+            "The pull request description does not reference an issue"
+        )
+        assert validator._last_failure["suggest"] == (
+            'Name the issue this change is for, e.g. "Fixes #123"'
+        )
+
+    def test_a_reference_after_a_closed_comment_counts(self):
+        result, _ = _reference("<!-- describe the change -->\nFixes #5")
+        assert result == ValidationResult.PASS
+
+    @pytest.mark.parametrize(
+        "line, shown",
+        [
+            ("Use `Fixes #123` here", "Use   here"),
+            ("a ``x`y`` b", "a   b"),
+            ("`` a ` b", "`` a ` b"),
+            ("`a` and `b`", "  and  "),
+            ("x `` y ``` z ``", "x  "),
+        ],
+    )
+    def test_code_spans_pair_runs_of_the_same_length(self, line, shown):
+        assert visible_text(line) == shown
+
+    @pytest.mark.parametrize(
+        "line",
+        [
+            "x".join("`" * i for i in range(1, 600)),
+            "https://x" * 8000,
+            "https://a/browse/" * 4000,
+            "`x` " * 20000 + "<!-- note -->",
+        ],
+    )
+    def test_a_long_line_is_read_in_one_pass(self, line):
+        """Each of these took seconds to minutes with a backtracking regex."""
+        assert _reference(line)[0] == ValidationResult.FAIL
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "Fixes \\`#123\\`.",
+            "Use `<!--` literally. Fixes #12",
+            "- Step one\n\n    Fixes #123",
+            "Adds the form.\n    Fixes #123",
+            "- `x\n- Fixes #5 `y`",
+            "`a\\`b` #4",
+            "<!-- a ` --> Fixes `x` #3",
+            "a ` b <!-- c --> Fixes #7",
+            "# Example `\nFixes #123`",
+        ],
+    )
+    def test_text_as_markdown_shows_it_counts(self, text):
+        """An escaped backtick, a comment mark in code, list text: all shown."""
+        assert _reference(text)[0] == ValidationResult.PASS
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "Use `Fixes\n#123` as an example.",
+            "Example:\n\n    Fixes #123\n\nAdds the form.",
+            "- Step\n\nText.\n\n    Fixes #123",
+            "> Use `Fixes\n> #123` as an example.",
+        ],
+    )
+    def test_code_as_markdown_shows_it_does_not_count(self, text):
+        """A code span over two lines, an indented code block."""
+        assert _reference(text)[0] == ValidationResult.FAIL
+
+    def test_an_ignored_author_is_skipped(self, mocker):
+        """A Dependabot pull request names no issue; ignore_authors lets it by."""
+        mocker.patch.object(
+            IssueReferenceValidator,
+            "_resolve_current_author",
+            return_value="dependabot[bot]",
+        )
+        rule = next(
+            r
+            for r in RuleBuilder(
+                {"pull_request": {"require_issue_reference": True}}
+            ).build_all_rules()
+            if r.check == "issue_reference"
+        )
+        context = ValidationContext(
+            stdin_text="Bumps the go group.",
+            config={"commit": {"ignore_authors": ["dependabot[bot]"]}},
+        )
+        assert IssueReferenceValidator(rule).validate(context) == ValidationResult.SKIP
+
+    def test_its_own_pattern_replaces_the_default(self):
+        """A Jira project names the key itself; #123 then does not count."""
+        pattern = r"\b(?:PROJ|OPS)-\d+\b"
+        assert _reference("PROJ-12: add the form", pattern)[0] == ValidationResult.PASS
+        result, validator = _reference("Fixes #123", pattern)
+        assert result == ValidationResult.FAIL
+        assert validator._last_failure["suggest"] == (
+            "Name the issue this change is for, in a form that matches " + pattern
+        )
+
+
+def _length_rule(**section):
+    rules = RuleBuilder({"pull_request": section}).build_all_rules()
+    (rule,) = [r for r in rules if r.check == "description_min_length"]
+    return rule
+
+
+def _description(text, **section):
+    validator = DescriptionLengthValidator(_length_rule(**section))
+    validator._suppress_output = True
+    result = validator.validate(ValidationContext(stdin_text=text))
+    return result, validator
+
+
+TEMPLATE = """## Summary
+<!-- What does this change, and why? -->
+
+## How was this tested
+<!-- Commands you ran, or N/A -->
+
+## Checklist
+- [ ] Tests added
+- [ ] Docs updated
+"""
+
+
+class TestDescriptionLength:
+    """CC503: the author's own words reach [pull_request] description_min_length."""
+
+    def test_an_untouched_template_has_no_words_of_its_own(self):
+        assert own_words(TEMPLATE) == ""
+        result, validator = _description(TEMPLATE, description_min_length=20)
+        assert result == ValidationResult.FAIL
+        assert validator._last_failure["error"] == (
+            "The pull request description is too short: 0 of at least 20 characters"
+        )
+        assert validator._last_failure["value"] == "(none)"
+
+    def test_words_written_into_the_template_count(self):
+        text = TEMPLATE.replace(
+            "<!-- What does this change, and why? -->",
+            "Adds the login form so people can sign in.",
+        )
+        assert own_words(text) == "Adds the login form so people can sign in."
+        assert _description(text, description_min_length=40)[0] == ValidationResult.PASS
+        assert _description(text, description_min_length=50)[0] == ValidationResult.FAIL
+
+    def test_pasted_code_counts_but_not_its_fences(self):
+        text = "Run it:\n\n```sh\nmake test\n```\n"
+        assert own_words(text) == "Run it: make test"
+
+    def test_white_space_counts_once(self):
+        assert own_words("a   b\n\n\nc\t d") == "a b c d"
+
+    def test_a_first_line_indented_as_code_stays_code(self):
+        """The description is read as given, not stripped first."""
+        assert _description("    # explanation", description_min_length=1)[0] == (
+            ValidationResult.PASS
+        )
+        assert _description("# explanation", description_min_length=1)[0] == (
+            ValidationResult.FAIL
+        )
+
+    def test_a_description_in_a_file_is_read(self, tmp_path):
+        path = tmp_path / "description.md"
+        # Read as a commit message file, whose "#" lines are comments.
+        path.write_text("Summary\n=======\nAdds the form.\n")
+        validator = DescriptionLengthValidator(_length_rule(description_min_length=14))
+        validator._suppress_output = True
+        context = ValidationContext(commit_file=str(path))
+        assert validator.validate(context) == ValidationResult.PASS
+        assert validator._checked_value == "Adds the form."
+
+    def test_an_empty_description_fails(self):
+        result, validator = _description("", description_min_length=1)
+        assert result == ValidationResult.FAIL
+        assert validator._last_failure["error"].endswith("0 of at least 1 characters")
+
+
+class TestOwnWords:
+    """What CC503 counts: the author's words, not the template's layout."""
+
+    def test_a_nested_box_is_a_box(self):
+        assert own_words("## Checklist\n- [ ] Parent\n    - [ ] Child") == ""
+
+    def test_a_box_in_an_indented_code_block_is_code(self):
+        assert own_words("## Example\n\n    - [ ] pasted") == "- [ ] pasted"
+
+    def test_a_heading_in_code_or_a_comment_is_not_one(self):
+        text = "```\n## Summary\n- [ ] x\n```\n<!-- ## Testing -->"
+        assert own_words(text) == "## Summary - [ ] x"
+
+    def test_an_ignored_author_is_skipped(self, mocker):
+        """Dependabot fills no template; ignore_authors lets it by."""
+        mocker.patch.object(
+            DescriptionLengthValidator,
+            "_resolve_current_author",
+            return_value="dependabot[bot]",
+        )
+        context = ValidationContext(
+            stdin_text="Bumps the go group.",
+            config={"commit": {"ignore_authors": ["dependabot[bot]"]}},
+        )
+        validator = DescriptionLengthValidator(_length_rule(description_min_length=80))
+        assert validator.validate(context) == ValidationResult.SKIP
+
+    def test_an_underlined_heading_is_one(self):
+        text = "Summary\n=======\nAdds the form.\n\nTesting\n---\n"
+        assert own_words(text) == "Adds the form."
+
+    def test_an_underlined_heading_may_take_two_lines(self):
+        assert own_words("How was this\ntested\n---\nN/A") == "N/A"
+
+    def test_a_fence_of_the_other_kind_is_code(self):
+        """``` inside a ~~~ block is code, not the block's end."""
+        assert own_words("## Example\n~~~~\n```example\n~~~~") == "```example"
+
+    @pytest.mark.parametrize("rule", ["----", "***", "_ _ _"])
+    def test_an_underlined_heading_starts_after_a_rule(self, rule):
+        assert own_words(f"{rule}\nSummary\n---\nN/A") == "N/A"
+
+    @pytest.mark.parametrize("rule", ["---", "***", "___", "- - -"])
+    def test_a_rule_between_sections_is_no_word(self, rule):
+        """Templates put ``---`` between their sections."""
+        text = f"## Summary\n<!-- What and why -->\n\n{rule}\n\n## Testing\n"
+        assert own_words(text) == ""
+
+    @pytest.mark.parametrize("bullet", ["-", "- ", "*", "+ ", "1.", "2)"])
+    def test_an_empty_bullet_is_no_word(self, bullet):
+        text = f"## Changes\n{bullet}\n{bullet}\n\n## Testing\nRan the suite."
+        assert own_words(text) == "Ran the suite."
+
+    def test_a_rule_in_code_is_code(self):
+        assert own_words("## Example\n```\n---\n```") == "---"
+
+    def test_a_rule_under_a_list_item_or_a_blank_line_is_no_heading(self):
+        assert own_words("- item\n---\n\n---\nx") == "- item x"
 
 
 class TestBodyLineLength:

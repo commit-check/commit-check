@@ -4,6 +4,7 @@ import re
 
 import pytest
 
+from commit_check import DEFAULT_ISSUE_REFERENCE_PATTERN
 from commit_check.config import ConfigError
 from commit_check.rule_builder import RuleBuilder, ValidationRule
 from commit_check.rules_catalog import RuleCatalogEntry
@@ -1353,6 +1354,109 @@ class TestAiDeclarationRule:
             }
         )
         (rule,) = [r for r in builder.build_all_rules() if r.check == "ai_declaration"]
+        assert rule.severity == "warn"
+
+
+class TestDescriptionRules:
+    """CC503 is built from [pull_request] description_min_length."""
+
+    @staticmethod
+    def _rules(section, check):
+        return [
+            r
+            for r in RuleBuilder({"pull_request": section}).build_all_rules()
+            if r.check == check
+        ]
+
+    @pytest.mark.parametrize("section", [{}, {"description_min_length": 0}])
+    def test_the_length_is_off_by_default_and_at_zero(self, section):
+        assert self._rules(section, "description_min_length") == []
+
+    def test_the_length_rule_names_its_minimum(self):
+        (rule,) = self._rules({"description_min_length": 80}, "description_min_length")
+        assert rule.rule_id == "CC503"
+        assert rule.value == 80
+        assert rule.error == (
+            "The pull request description is shorter than 80 characters"
+        )
+        assert rule.suggest == "Say what the change does and why"
+
+    @pytest.mark.parametrize("value", [True, "80", 8.5, [80]])
+    def test_a_length_that_is_not_a_whole_number_is_a_config_error(self, value):
+        with pytest.raises(ConfigError, match="must be a whole number") as exc:
+            self._rules({"description_min_length": value}, "description_min_length")
+        assert exc.value.setting == "[pull_request] description_min_length"
+
+
+class TestIssueReferenceRule:
+    """CC502 is built from [pull_request] require_issue_reference."""
+
+    @staticmethod
+    def _rules(section):
+        return [
+            r
+            for r in RuleBuilder({"pull_request": section}).build_all_rules()
+            if r.check == "issue_reference"
+        ]
+
+    @pytest.mark.parametrize("section", [{}, {"require_issue_reference": False}])
+    def test_off_by_default(self, section):
+        assert self._rules(section) == []
+
+    def test_built_with_the_default_pattern(self):
+        (rule,) = self._rules({"require_issue_reference": True})
+        assert rule.rule_id == "CC502"
+        assert rule.regex == DEFAULT_ISSUE_REFERENCE_PATTERN
+        assert rule.error == "The pull request description does not reference an issue"
+        assert rule.suggest == 'Name the issue this change is for, e.g. "Fixes #123"'
+
+    def test_its_own_pattern_replaces_the_default(self):
+        (rule,) = self._rules(
+            {"require_issue_reference": True, "issue_reference_pattern": r"PROJ-\d+"}
+        )
+        assert rule.regex == r"PROJ-\d+"
+        assert rule.suggest == (
+            r"Name the issue this change is for, in a form that matches PROJ-\d+"
+        )
+
+    @pytest.mark.parametrize("value", ["true", 1, None, ["yes"]])
+    def test_a_non_boolean_is_a_config_error(self, value):
+        with pytest.raises(ConfigError, match="must be true or false") as exc:
+            self._rules({"require_issue_reference": value})
+        assert exc.value.setting == "[pull_request] require_issue_reference"
+
+    @pytest.mark.parametrize("required", [True, False])
+    def test_a_bad_pattern_is_a_config_error_even_when_off(self, required):
+        """A typo surfaces now, not on the day the rule is turned on."""
+        with pytest.raises(ConfigError, match="not a valid regex") as exc:
+            self._rules(
+                {"require_issue_reference": required, "issue_reference_pattern": "("}
+            )
+        assert exc.value.setting == "[pull_request] issue_reference_pattern"
+
+    def test_a_non_string_pattern_is_a_config_error(self):
+        with pytest.raises(ConfigError, match="must be a string"):
+            self._rules({"require_issue_reference": True, "issue_reference_pattern": 5})
+
+    def test_it_sits_beside_the_ai_declaration(self):
+        rules = RuleBuilder(
+            {
+                "pull_request": {
+                    "ai_declaration_checkboxes": ["No AI tools were used"],
+                    "require_issue_reference": True,
+                }
+            }
+        ).build_all_rules()
+        assert [r.rule_id for r in rules if r.rule_id in {"CC501", "CC502"}] == [
+            "CC501",
+            "CC502",
+        ]
+
+    def test_warn_demotes_it(self):
+        builder = RuleBuilder(
+            {"warn": ["CC502"], "pull_request": {"require_issue_reference": True}}
+        )
+        (rule,) = [r for r in builder.build_all_rules() if r.check == "issue_reference"]
         assert rule.severity == "warn"
 
 

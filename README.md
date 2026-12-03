@@ -87,7 +87,9 @@ The same `cchk.toml` drives all of them:
 | Force push | `--no-force-push` | CC301 |
 | Committed files — size, forbidden paths, path length | `--files` | CC302–CC304 |
 | Tag names — SemVer or your own pattern | `--tag` | CC401 |
-| AI declaration — the pull request description ticks one of the template's boxes | `--ai-attribution-only` | CC501 |
+| AI declaration — the pull request description ticks one of the template's boxes | `--pr-body` `--ai-attribution-only` | CC501 |
+| Issue reference — the pull request description names the issue it is for | `--pr-body` | CC502 |
+| Description length — the pull request description says enough in the author's own words | `--pr-body` | CC503 |
 | Pull or merge request title — the message rules a one-line title can meet | `--pr-title` | CC001–CC010, CC013–CC016 |
 
 Every rule, with examples: [commit-check.com/rules](https://commit-check.com/rules/)
@@ -158,6 +160,9 @@ Priority: CLI > env > TOML > default. Booleans accept `true/false`, `yes/no`,
 | `agent.allow_mcp_servers` | `[]` | `--agent-allow-mcp-servers` | `CCHK_AGENT_ALLOW_MCP_SERVERS` | MCP servers, by name, that the agent config may approve (CC601) |
 | `agent.allow_api_endpoints` | `[]` | `--agent-allow-api-endpoints` | `CCHK_AGENT_ALLOW_API_ENDPOINTS` | API endpoint URLs the agent config may send requests to (CC602), such as your company's LLM gateway |
 | `pull_request.ai_declaration_checkboxes` | `[]` (off) | — | — | The AI declaration checkboxes of your pull request template (often headed "AI disclosure"), e.g. `["No AI tools were used", "AI tools were used"]`. A description checked with `--ai-attribution-only` must tick exactly one of them (CC501). Each entry matches a box whose text starts with it, ignoring case and bold; boxes in HTML comments and code blocks do not count |
+| `pull_request.require_issue_reference` | `false` | — | — | A description checked with `--pr-body` must name an issue (CC502): `#123`, `GH-123`, `owner/repo#123`, or a link to an issue on GitHub, GitLab or Bitbucket Cloud, or to a Jira ticket. References in HTML comments and code do not count. Add bots such as Dependabot to `commit.ignore_authors` |
+| `pull_request.issue_reference_pattern` | `""` (the forms above) | — | — | A regex that replaces what counts as naming an issue (CC502), e.g. `"\\bPROJ-\\d+\\b"` for the Jira keys of one project |
+| `pull_request.description_min_length` | `0` (off) | — | — | A description checked with `--pr-body` must have at least this many characters of the author's own words (CC503). HTML comments, headings, task-list lines, rules (`---`) and empty bullets do not count, so an untouched template fails |
 
 Output and appearance are per-run flags, not configuration: `--format json`,
 `--no-banner`, `--compact`, `--dry-run`, `--rev`, `--config`. Color follows
@@ -225,14 +230,9 @@ a policy:
 commit-check --ai-attribution-only --format json < pr-description.md
 ```
 
-To count AI assistance over a period, `commit-check-report` reads a branch's
-git history alone, so it works the same on any host, Bitbucket Data Center
-included. It sorts every pull request and commit into AI-assisted, no AI
-(`Assisted-by: none`) and not declared; `--format csv` lists each pull request:
-
-```bash
-commit-check-report --since 2026-10-01 --until 2026-12-31
-```
+`--pr-body` runs every rule a description can meet: the AI rules above and,
+when `[pull_request]` turns them on, the issue reference (CC502) and the
+length (CC503).
 
 Validate a commit message with the Python API, without a subprocess:
 

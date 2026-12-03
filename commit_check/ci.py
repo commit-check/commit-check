@@ -27,7 +27,10 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .config_merger import ConfigMerger
+from .engine import ValidationContext, ValidationEngine, ValidationResult
 from .main import _VersionAction
+from .rule_builder import RuleBuilder, ValidationRule
+from .rules_catalog import RULES_BY_CHECK
 
 # Option name -> on by default. The names are the Action's input names.
 CHECKS: dict[str, bool] = {
@@ -226,6 +229,39 @@ def rebase_check_is_on() -> bool:
     return isinstance(branch, dict) and bool(branch.get("require_rebase_target"))
 
 
+#: The description rules that turn the description check on by themselves.
+#: CC501 waits for ``pr-body-ai-attribution``, as it did before them.
+DESCRIPTION_CHECKS = frozenset({"issue_reference", "description_min_length"})
+
+
+def description_rules() -> list[ValidationRule] | None:
+    """The rules of :data:`DESCRIPTION_CHECKS` the config turns on.
+
+    None when the config cannot be read: the description is then checked
+    all the same, so commit-check says what is wrong with the config and
+    the job fails, where skipping it could let a job that checks nothing
+    else pass.
+    """
+    try:
+        config = ConfigMerger.from_all_sources(argparse.Namespace())
+        rules = RuleBuilder(config, []).build_all_rules()
+    except (OSError, ValueError):
+        return None
+    return [rule for rule in rules if rule.check in DESCRIPTION_CHECKS]
+
+
+def unmet_rules(rules: list[ValidationRule], description: str) -> list[str]:
+    """The IDs of the *rules* that *description* does not meet."""
+    unmet = []
+    for rule in rules:
+        validator = ValidationEngine.VALIDATOR_MAP[rule.check](rule)
+        validator._suppress_output = True
+        result = validator.validate(ValidationContext(stdin_text=description))
+        if result == ValidationResult.FAIL:
+            unmet.append(RULES_BY_CHECK[rule.check].rule_id or rule.check)
+    return unmet
+
+
 def prepare_target(request: Request, env: Mapping[str, str]) -> None:
     """Make ``origin/<target>`` exist, which the rebase check (CC202) reads.
 
@@ -403,8 +439,9 @@ class Job:
             self.check_branch(request)
         if self.settings["pr-title"]:
             self.check_title(request)
-        if self.settings["pr-body-ai-attribution"]:
-            self.check_description(request)
+        rules = description_rules()
+        if self.settings["pr-body-ai-attribution"] or rules is None or rules:
+            self.check_description(request, rules or [])
         flags = [f"--{name}" for name in COMMIT_CHECKS if self.settings[name]]
         if flags:
             self.check_commits(request, flags)
@@ -430,20 +467,37 @@ class Job:
             return
         self.check(heading, ["--pr-title"], text=title + "\n")
 
-    def check_description(self, request: Request) -> None:
+    def check_description(self, request: Request, rules: list[ValidationRule]) -> None:
         heading = f"{request.noun.capitalize()} description"
         try:
             description = self.request_text(request, "description")
         except Stop as error:
             self.stop(heading, error)
             return
+        args = ["--pr-body"]
         if self.env.get("CI_MERGE_REQUEST_DESCRIPTION_IS_TRUNCATED") == "true":
             print(
                 f"Note: GitLab passed only the first {GITLAB_DESCRIPTION_LIMIT} "
                 "characters of the description, so only that part is checked.",
                 flush=True,
             )
-        self.check(heading, ["--ai-attribution-only"], text=description + "\n")
+            unmet = unmet_rules(rules, description)
+            if unmet:
+                # The part GitLab left out may meet them: failing would
+                # reject a description that does. The rules it does meet
+                # would pass, so leaving them all out loses nothing.
+                print(
+                    f"Note: that part does not meet {', '.join(unmet)}, and "
+                    "the rest of the description may, so "
+                    f"{'it is' if len(unmet) == 1 else 'they are'} not decided.",
+                    flush=True,
+                )
+                args = ["--ai-attribution-only"]
+        if not self.settings["pr-body-ai-attribution"]:
+            # Only the description rules were asked for: the AI attribution
+            # rules stay off for the description, as before.
+            args += ["--ai-attribution", "ignore"]
+        self.check(heading, args, text=description + "\n")
 
     def check_commits(self, request: Request, flags: list[str]) -> None:
         """Run the per-commit checks on every commit the request adds."""

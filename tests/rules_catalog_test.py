@@ -19,6 +19,7 @@ from commit_check.rules_catalog import (
     FILES_CHECKS,
     FILES_RULES,
     MESSAGE_CHECKS,
+    PR_BODY_CHECKS,
     PULL_REQUEST_RULES,
     PUSH_RULES,
     RULES_BY_CHECK,
@@ -160,10 +161,18 @@ class TestCheckGroups:
         assert "ignore_authors" not in BRANCH_CHECKS
 
     def test_pull_request_rules_run_on_descriptions_only(self):
-        """CC501 reads a description's boxes, which a commit message lacks."""
+        """CC501 to CC503 read a description, which a commit message is not."""
         checks = {entry.check for entry in PULL_REQUEST_RULES}
-        assert checks <= AI_TEXT_CHECKS
+        assert checks <= PR_BODY_CHECKS
         assert checks.isdisjoint(MESSAGE_CHECKS)
+
+    def test_pr_body_runs_the_ai_rules_and_the_description_rules(self):
+        assert AI_TEXT_CHECKS < PR_BODY_CHECKS
+        assert "ai_declaration" in AI_TEXT_CHECKS
+        assert PR_BODY_CHECKS - AI_TEXT_CHECKS == {
+            "issue_reference",
+            "description_min_length",
+        }
 
     def test_files_checks_are_every_files_rule(self):
         assert FILES_CHECKS == {
