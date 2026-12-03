@@ -365,8 +365,12 @@ class TestGitLab:
         (work / "cchk.toml").write_text("[branch\n")
         monkeypatch.setenv("CI_MERGE_REQUEST_TARGET_BRANCH_NAME", "no-such-branch")
 
-        assert ci.main(["--message=false"]) == 1
-        assert "Error: could not fetch the target branch" in capfd.readouterr().out
+        # 2: the description check, run because the config cannot be read,
+        # reports why.
+        assert ci.main(["--message=false"]) == 2
+        captured = capfd.readouterr()
+        assert "Error: could not fetch the target branch" in captured.out
+        assert "Expected ']' at the end of a table declaration" in captured.err
 
     def test_a_merge_request_without_a_target_branch_fails_the_branch_check(
         self,
@@ -470,22 +474,48 @@ class TestGitLab:
         assert ci.main(["--message=false", "--branch=false"]) == 0
         assert "not decided" not in capfd.readouterr().out
 
-    def test_a_broken_pattern_is_left_to_the_check(
+    def test_a_blank_pattern_reads_as_the_default_one(
         self,
         tmp_path: Path,
         monkeypatch: pytest.MonkeyPatch,
         capfd: pytest.CaptureFixture[str],
     ) -> None:
+        """The rule falls back to the default pattern, and so does the cut check."""
         work = gitlab_checkout(Upstream(tmp_path, GOOD), tmp_path, monkeypatch)
         (work / "cchk.toml").write_text(
             "[pull_request]\nrequire_issue_reference = true\n"
-            'issue_reference_pattern = "(["\n'
+            'issue_reference_pattern = " "\n'
         )
-        monkeypatch.setenv("CI_MERGE_REQUEST_DESCRIPTION", "Adds the form.")
+        monkeypatch.setenv("CI_MERGE_REQUEST_DESCRIPTION", "Adds the form. " * 180)
         monkeypatch.setenv("CI_MERGE_REQUEST_DESCRIPTION_IS_TRUNCATED", "true")
 
+        assert ci.main(["--message=false", "--branch=false"]) == 0
+        assert "(CC502) is not decided" in capfd.readouterr().out
+
+    @pytest.mark.parametrize(
+        "config",
+        [
+            (
+                "[pull_request]\nrequire_issue_reference = true\n"
+                'issue_reference_pattern = "(["\n'
+            ),
+            "[pull_request\n",
+        ],
+    )
+    def test_a_broken_config_is_reported_not_skipped(
+        self,
+        config: str,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capfd: pytest.CaptureFixture[str],
+    ) -> None:
+        """With every other check off, skipping would pass a job that checked nothing."""
+        work = gitlab_checkout(Upstream(tmp_path, GOOD), tmp_path, monkeypatch)
+        (work / "cchk.toml").write_text(config)
+        monkeypatch.setenv("CI_MERGE_REQUEST_DESCRIPTION", "Adds the form.")
+
         assert ci.main(["--message=false", "--branch=false"]) == 2
-        assert "not decided" not in capfd.readouterr().out
+        assert "Merge request description\n" in capfd.readouterr().out
 
     def test_no_description_check_without_a_reason(
         self,

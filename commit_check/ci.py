@@ -30,6 +30,7 @@ from . import DEFAULT_ISSUE_REFERENCE_PATTERN
 from .config_merger import ConfigMerger
 from .engine import visible_text
 from .main import _VersionAction
+from .rule_builder import RuleBuilder
 
 # Option name -> on by default. The names are the Action's input names.
 CHECKS: dict[str, bool] = {
@@ -231,36 +232,27 @@ def rebase_check_is_on() -> bool:
 def issue_reference_pattern() -> str | None:
     """What counts as an issue reference, when the config requires one.
 
-    That is ``[pull_request] issue_reference_pattern``, or the default one,
-    when ``require_issue_reference`` is true; otherwise None. The
-    description is then checked even when the AI checks on it are off.
+    That is the regex CC502 runs with, when ``[pull_request]
+    require_issue_reference`` is true; otherwise None. The description is
+    then checked even when the AI checks on it are off.
     """
     try:
         config = ConfigMerger.from_all_sources(argparse.Namespace())
+        rules = RuleBuilder(config, []).build_all_rules()
     except (OSError, ValueError):
-        # commit-check says what is wrong with the configuration when it runs.
-        return None
-    section = config.get("pull_request")
-    if (
-        not isinstance(section, dict)
-        or section.get("require_issue_reference") is not True
-    ):
-        return None
-    pattern = section.get("issue_reference_pattern")
-    return (
-        pattern
-        if isinstance(pattern, str) and pattern
-        else DEFAULT_ISSUE_REFERENCE_PATTERN
+        # Check the description all the same: commit-check then says what
+        # is wrong with the configuration, and the job fails, where skipping
+        # it could let a job that checks nothing else pass.
+        return DEFAULT_ISSUE_REFERENCE_PATTERN
+    return next(
+        (r.regex or "" for r in rules if r.check == "issue_reference"),
+        None,
     )
 
 
 def names_an_issue(pattern: str, description: str) -> bool:
     """Whether *description* has an issue reference, as CC502 reads it."""
-    try:
-        return re.search(pattern, visible_text(description)) is not None
-    except re.error:
-        # commit-check reports the broken pattern when it runs.
-        return True
+    return re.search(pattern, visible_text(description)) is not None
 
 
 def prepare_target(request: Request, env: Mapping[str, str]) -> None:

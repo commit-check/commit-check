@@ -5360,6 +5360,7 @@ class TestIssueReferenceValidator:
             "x".join("`" * i for i in range(1, 600)),
             "https://x" * 8000,
             "https://a/browse/" * 4000,
+            "`x` " * 20000 + "<!-- note -->",
         ],
     )
     def test_a_long_line_is_read_in_one_pass(self, line):
@@ -5377,6 +5378,7 @@ class TestIssueReferenceValidator:
             "`a\\`b` #4",
             "<!-- a ` --> Fixes `x` #3",
             "a ` b <!-- c --> Fixes #7",
+            "# Example `\nFixes #123`",
         ],
     )
     def test_text_as_markdown_shows_it_counts(self, text):
@@ -5389,6 +5391,7 @@ class TestIssueReferenceValidator:
             "Use `Fixes\n#123` as an example.",
             "Example:\n\n    Fixes #123\n\nAdds the form.",
             "- Step\n\nText.\n\n    Fixes #123",
+            "> Use `Fixes\n> #123` as an example.",
         ],
     )
     def test_code_as_markdown_shows_it_does_not_count(self, text):

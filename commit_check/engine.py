@@ -2137,9 +2137,13 @@ _BACKTICKS = re.compile(r"`+")
 _LIST_ITEM = re.compile(r" {0,3}(?:[-*+]|\d{1,9}[.)])(?:[ \t]|$)")
 #: A line indented as code: four spaces, or a tab within the first four.
 _CODE_INDENT = re.compile(r" {0,3}\t| {4}")
-#: A line that starts a block of its own: a list item, a heading or a quote.
-#: A code span does not reach across it.
-_BLOCK_START = re.compile(r" {0,3}(?:(?:[-*+]|\d{1,9}[.)]|#{1,6})(?:[ \t]|$)|>)")
+#: A line that starts a block of its own, a list item or a heading: a code
+#: span does not reach across it.
+_BLOCK_START = re.compile(r" {0,3}(?:[-*+]|\d{1,9}[.)]|#{1,6})(?:[ \t]|$)")
+#: A heading, which is one line: the next line starts another block.
+_HEADING = re.compile(r" {0,3}#{1,6}(?:[ \t]|$)")
+#: A line of a block quote.
+_QUOTE = re.compile(r" {0,3}>")
 
 
 def _code_span_closers(text: str) -> tuple[list[tuple[int, int]], list[int | None]]:
@@ -2211,13 +2215,17 @@ def _without_comments(line: str, in_comment: bool) -> tuple[str, bool]:
     runs, closers = _code_span_closers(line)
     shown: list[str] = []
     pos = i = 0
+    start = -1
     while True:
         if in_comment:
             end = line.find("-->", pos)
             if end < 0:
                 return "".join(shown), True
             pos, in_comment = end + 3, False
-        start = line.find("<!--", pos)
+        if start < pos:
+            # Found again only once passed: a line of many spans before one
+            # comment is still read in one pass.
+            start = line.find("<!--", pos)
         if start < 0:
             shown.append(line[pos:])
             return "".join(shown), False
@@ -2392,6 +2400,15 @@ class AiDeclarationValidator(BaseValidator):
         return ValidationResult.FAIL
 
 
+def _starts_block(line: str, before: str) -> bool:
+    """Whether *line* starts a block, rather than going on with *before*'s."""
+    if not line.strip() or _HEADING.match(before):
+        return True
+    if _QUOTE.match(line):
+        return not _QUOTE.match(before)
+    return _BLOCK_START.match(line) is not None
+
+
 def visible_text(text: str) -> str:
     """*text* as a reader sees it: comments, code blocks and code spans out.
 
@@ -2401,7 +2418,7 @@ def visible_text(text: str) -> str:
     shown = []
     paragraph: list[str] = []
     for line in [*_visible_lines(text), ""]:
-        if paragraph and (not line.strip() or _BLOCK_START.match(line)):
+        if paragraph and _starts_block(line, paragraph[-1]):
             # A code span may run over the lines of one paragraph.
             shown.append(_without_code_spans("\n".join(paragraph)))
             paragraph = []
