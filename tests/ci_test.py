@@ -467,7 +467,8 @@ class TestGitLab:
 
         assert ci.main(["--message=false", "--branch=false"]) == 0
         out = capfd.readouterr().out
-        assert "does not meet CC502," in out and "it is not decided" in out
+        assert "does not meet CC502," in out
+        assert "it is not decided" in out
         assert "CC502 issue-reference" not in out
 
         monkeypatch.setenv("CI_MERGE_REQUEST_DESCRIPTION", "Closes #12. " + "x " * 1300)

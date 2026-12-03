@@ -2340,6 +2340,10 @@ def declaration_boxes(text: str, options: list[str]) -> list[tuple[str, bool, st
     return boxes
 
 
+#: The value a failure shows when the text has nothing of what it looks for.
+_NONE = "(none)"
+
+
 def _quoted(options: list[str], conjunction: str = "or") -> str:
     """``"a"``, ``"a" or "b"``, ``"a", "b" and "c"``."""
     quoted = [f'"{option}"' for option in options]
@@ -2392,7 +2396,7 @@ class AiDeclarationValidator(BaseValidator):
         else:
             boxes_md = ", ".join(f'"- [ ] {option}"' for option in options)
             self._print_failure(
-                "(none)",
+                _NONE,
                 error="The pull request description has no AI declaration",
                 suggest=(
                     "Add the AI declaration from the pull request template "
@@ -2477,6 +2481,14 @@ def _section_name(text: str) -> str:
     return _plain(text).rstrip(":").rstrip()
 
 
+def _fills_a_section(line: str, code: bool) -> bool:
+    """Whether *line* is content: not blank, and not a box nobody ticked."""
+    if not line.strip():
+        return False
+    task = None if code else _TASK_ITEM.match(line)
+    return not task or task.group(1) != " "
+
+
 def filled_sections(text: str) -> dict[str, bool]:
     """Each heading of *text*, by name, and whether its section has content.
 
@@ -2491,17 +2503,12 @@ def filled_sections(text: str) -> dict[str, bool]:
         heading = None if code else _heading(line)
         if heading:
             level, title = heading
-            while open_sections and open_sections[-1][0] >= level:
-                open_sections.pop()
-            name = _section_name(title)
-            open_sections.append((level, name))
-            sections.setdefault(name, False)
-            continue
-        task = None if code else _TASK_ITEM.match(line)
-        if not line.strip() or (task and task.group(1) == " "):
-            continue
-        for _level, name in open_sections:
-            sections[name] = True
+            open_sections = [s for s in open_sections if s[0] < level]
+            open_sections.append((level, _section_name(title)))
+            sections.setdefault(open_sections[-1][1], False)
+        elif _fills_a_section(line, code):
+            for _level, name in open_sections:
+                sections[name] = True
     return sections
 
 
@@ -2518,7 +2525,7 @@ class DescriptionLengthValidator(BaseValidator):
 
         words = own_words(self._get_commit_message(context))
         minimum = int(self.rule.value or 0)
-        self._checked_value = words or "(none)"
+        self._checked_value = words or _NONE
         if len(words) >= minimum:
             return ValidationResult.PASS
         self._print_failure(
@@ -2632,7 +2639,7 @@ class IssueReferenceValidator(BaseValidator):
         if found:
             self._checked_value = _whole_link(text, found)
             return ValidationResult.PASS
-        self._checked_value = "(none)"
+        self._checked_value = _NONE
         self._print_failure(self._checked_value)
         return ValidationResult.FAIL
 
