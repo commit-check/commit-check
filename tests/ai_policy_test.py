@@ -261,3 +261,13 @@ class TestNoneDisclosure:
             f"{CLAUDE_CO_AUTHOR}"
         )
         assert fix_for(message) == "feat: add x\n\nGenerated-by: Claude Code"
+
+    def test_the_fix_keeps_a_body_line_that_quotes_none(self):
+        message = (
+            "docs: x\n\nWrite Assisted-by: none in the guide.\n\n"
+            "Assisted-by: none\nGenerated-by: Claude Code"
+        )
+        assert fix_for(message) == (
+            "docs: x\n\nWrite Assisted-by: none in the guide.\n\n"
+            "Generated-by: Claude Code"
+        )

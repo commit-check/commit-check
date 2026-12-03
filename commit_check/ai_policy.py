@@ -235,9 +235,9 @@ def propose_fix(
         )
     }
     rewritten = bool(rewrites)
-    # Every way to fall short shows a tool helped, so "none" is not true.
-    rewrites.update(dict.fromkeys((d.line for d in report.says_none), None))
     fixed = (rewrite_lines(message, rewrites) if rewrites else None) or message
+    # Every way to fall short shows a tool helped, so "none" is not true.
+    fixed = _drop_lines(fixed, {d.line.strip() for d in report.says_none})
     if needed and not rewritten:
         appended = _append_stamp_disclosures(fixed, report, key)
         if appended is None:
@@ -246,6 +246,16 @@ def propose_fix(
     if fixed == message or not analyze(fixed, accepted, pattern).compliant:
         return None
     return fixed
+
+
+def _drop_lines(message: str, lines: set[str]) -> str:
+    """*message* without the lines that are exactly one of *lines*.
+
+    A whole line, not a part of one: a body line that quotes a trailer
+    ("Write Assisted-by: none when ...") is the author's text and stays.
+    """
+    kept = [line for line in message.splitlines() if line.strip() not in lines]
+    return re.sub(r"\n{3,}", "\n\n", "\n".join(kept)).strip()
 
 
 def _append_stamp_disclosures(

@@ -1909,7 +1909,12 @@ class AiAttributionValidator(BaseValidator):
             return ValidationResult.SKIP
 
         message = self._get_commit_message(context)
-        if not message:
+        # An empty message someone handed over declares nothing, so a
+        # required disclosure is still owed; one git had nothing for is
+        # nothing to check.
+        if not message and not (
+            self.rule.required and self._message_was_supplied(context)
+        ):
             return ValidationResult.PASS
 
         if self.rule.check != "ai_attribution":
@@ -1968,7 +1973,7 @@ class AiAttributionValidator(BaseValidator):
     def _owes_disclosure(
         self, message: str, report: ai_policy.AiPolicyReport, not_a_commit: bool
     ) -> bool:
-        """Whether ``require_ai_disclosure`` finds this commit silent.
+        """Whether ``ai_attribution = "require"`` finds this commit silent.
 
         A pull request title or description is no commit, and a merge,
         revert or fixup commit is one git wrote: none of them is asked.
@@ -1994,7 +1999,7 @@ class AiAttributionValidator(BaseValidator):
             ),
             suggest=(
                 f'Add "{key}: <tool>", or "{key}: none" when no AI tool helped '
-                "(set by require_ai_disclosure in the [commit] config)"
+                '(set by ai_attribution = "require" in the [commit] config)'
             ),
         )
         return ValidationResult.FAIL
@@ -2159,7 +2164,7 @@ class AiAuthorValidator(BaseValidator):
             )
         else:
             suggest = "Author the commit yourself: git commit --amend --reset-author"
-        if self.rule.value == "disclose":
+        if self.rule.value in ("disclose", "require"):
             trailers = self.rule.allowed or list(DEFAULT_AI_DISCLOSURE_TRAILERS)
             suggest += f', and disclose the tool with "{trailers[0]}: {tool}"'
         self._print_failure(

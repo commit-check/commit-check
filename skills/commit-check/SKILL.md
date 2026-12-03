@@ -69,8 +69,9 @@ The `ai_attribution` key under `[commit]` sets what the project accepts from AI 
 | `ignore` (default) | No rule. Follow the user's instructions. |
 | `forbid` | Add no AI trailer or signature: no `Co-authored-by:` an AI tool, no "Generated with" line, no session link. Commit as the user, not as an agent identity. |
 | `disclose` | Disclose AI help with an accepted trailer, `Assisted-by:` by default (the list is in `ai_disclosure_trailers`). Never list an AI tool as `Co-authored-by:` or `Signed-off-by:`. |
+| `require` | As `disclose`, and every commit carries the trailer: `Assisted-by: none` when no AI tool helped. |
 
-Under both `forbid` and `disclose`, a commit whose author is an AI tool fails (rule CC017). Commit with the user's git identity.
+Under `forbid`, `disclose` and `require`, a commit whose author is an AI tool fails (rule CC017). Commit with the user's git identity.
 
 If the project forbids AI attribution but your tool adds a trailer on its own, remove the trailer from the message before committing; do not turn the check off.
 

@@ -5784,13 +5784,13 @@ class TestBodyLineLength:
 
 
 class TestRequireAiDisclosure:
-    """``require_ai_disclosure``: every commit says whether a tool helped."""
+    """``ai_attribution = "require"``: every commit says whether a tool helped."""
 
     @staticmethod
     def _validate(message, *, required=True, **context):
         rule = ValidationRule(
             check="ai_disclosure",
-            value="disclose",
+            value="require" if required else "disclose",
             allowed=["Assisted-by", "Generated-by"],
             required=required,
         )
@@ -5808,8 +5808,16 @@ class TestRequireAiDisclosure:
         )
         assert validator._last_failure["suggest"] == (
             'Add "Assisted-by: <tool>", or "Assisted-by: none" when no AI tool '
-            "helped (set by require_ai_disclosure in the [commit] config)"
+            'helped (set by ai_attribution = "require" in the [commit] config)'
         )
+
+    def test_an_empty_message_still_owes_a_disclosure(self):
+        result, _ = self._validate("   ")
+        assert result == ValidationResult.FAIL
+
+    def test_an_empty_message_passes_when_not_required(self):
+        result, _ = self._validate("", required=False)
+        assert result == ValidationResult.PASS
 
     def test_a_lookalike_fixup_subject_is_still_asked(self):
         result, _ = self._validate("fixup!! feat: add flag")

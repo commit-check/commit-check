@@ -459,19 +459,18 @@ class TestAiAttributionRuleBuilder:
 
     @pytest.mark.benchmark
     def test_unknown_policy_is_a_config_error(self):
-        """A policy that is none of the three is refused, not ignored.
+        """A policy that is none of the four is refused, not ignored.
 
-        ``"require"`` was the name the feature was announced under; it used to
-        build no rule at all, so a config that read as enforcing enforced
-        nothing.
+        An unknown policy used to build no rule at all, so a config that read
+        as enforcing enforced nothing.
         """
-        config = {"commit": {"ai_attribution": "require"}}
+        config = {"commit": {"ai_attribution": "block"}}
         builder = RuleBuilder(config)
         entry = RuleCatalogEntry(check="ai_attribution")
         with pytest.raises(ConfigError) as excinfo:
             builder._build_ai_attribution_rule(entry)
-        assert "must be one of ignore, forbid, disclose" in str(excinfo.value)
-        assert "'require'" in str(excinfo.value)
+        assert "must be one of ignore, forbid, disclose, require" in str(excinfo.value)
+        assert "'block'" in str(excinfo.value)
         # The setting has a flag and an env var, so the error names it and
         # not a file it may not have come from.
         assert excinfo.value.setting == "[commit] ai_attribution"
@@ -1484,40 +1483,41 @@ class TestBodyLineLengthRuleBuilder:
 
 
 class TestRequireAiDisclosure:
-    """``require_ai_disclosure`` adds to CC014, and only under ``disclose``."""
+    """``ai_attribution = "require"``: disclose's rules, CC014 on every commit."""
 
-    def test_it_marks_only_the_disclosure_rule(self):
-        rules = _ai_rules({"ai_attribution": "disclose", "require_ai_disclosure": True})
-        assert rules["ai_disclosure"].required
-        assert not rules["ai_co_author"].required
-
-    def test_it_is_off_by_default(self):
-        assert not _ai_rules({"ai_attribution": "disclose"})["ai_disclosure"].required
-
-    @pytest.mark.parametrize("policy", ["ignore", "forbid"])
-    def test_it_is_refused_under_another_policy(self, policy):
-        with pytest.raises(ConfigError) as excinfo:
-            _ai_rules({"ai_attribution": policy, "require_ai_disclosure": True})
-        assert str(excinfo.value) == (
-            '[commit] require_ai_disclosure needs ai_attribution = "disclose", '
-            f"got {policy!r}"
+    def test_it_builds_the_disclose_rules(self):
+        assert set(_ai_rules({"ai_attribution": "require"})) == set(
+            _ai_rules({"ai_attribution": "disclose"})
         )
 
-    def test_a_value_that_is_not_a_boolean_is_refused(self):
-        with pytest.raises(ConfigError) as excinfo:
-            _ai_rules({"ai_attribution": "disclose", "require_ai_disclosure": "yes"})
-        assert excinfo.value.setting == "[commit] require_ai_disclosure"
+    def test_it_marks_only_the_disclosure_rule(self):
+        rules = _ai_rules({"ai_attribution": "require"})
+        assert rules["ai_disclosure"].required
+        assert rules["ai_disclosure"].value == "require"
+        assert not rules["ai_co_author"].required
+
+    def test_disclose_does_not_require(self):
+        assert not _ai_rules({"ai_attribution": "disclose"})["ai_disclosure"].required
 
     def test_a_person_trailer_alone_cannot_say_none(self):
         with pytest.raises(ConfigError) as excinfo:
             _ai_rules(
                 {
-                    "ai_attribution": "disclose",
+                    "ai_attribution": "require",
                     "ai_disclosure_trailers": ["Co-authored-by"],
-                    "require_ai_disclosure": True,
                 }
             )
+        assert excinfo.value.setting == "[commit] ai_disclosure_trailers"
         assert str(excinfo.value) == (
-            "[commit] require_ai_disclosure needs a trailer such as Assisted-by "
-            "in ai_disclosure_trailers"
+            "[commit] ai_disclosure_trailers needs a trailer such as Assisted-by "
+            'under ai_attribution = "require"'
         )
+
+    def test_a_person_trailer_is_fine_beside_another(self):
+        rules = _ai_rules(
+            {
+                "ai_attribution": "require",
+                "ai_disclosure_trailers": ["Co-authored-by", "Assisted-by"],
+            }
+        )
+        assert rules["ai_disclosure"].required

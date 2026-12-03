@@ -17,7 +17,6 @@ from commit_check import (
     DEFAULT_COMMIT_TYPES,
     DEFAULT_ISSUE_REFERENCE_PATTERN,
     DEFAULT_PUSH_RULES,
-    DEFAULT_REQUIRE_AI_DISCLOSURE,
     DEFAULT_TAG_REGEX,
     GIT_MERGE_SUBJECT_PATTERN,
     GIT_REVERT_SUBJECT_PATTERN,
@@ -40,12 +39,17 @@ from commit_check.util import format_size, parse_size
 
 #: The checks each ``ai_attribution`` policy builds. ``forbid`` rejects every
 #: AI signature under one rule; ``disclose`` asks for three things, one rule
-#: each, so a project can warn on one while enforcing the others. Both reject
-#: a tool as the commit's author (CC017).
+#: each, so a project can warn on one while enforcing the others; ``require``
+#: asks the same, with CC014 owed by every commit. All reject a tool as the
+#: commit's author (CC017).
+_DISCLOSE_CHECKS = frozenset(
+    {"ai_disclosure", "ai_co_author", "ai_signoff", "ai_author"}
+)
 _AI_CHECKS_BY_POLICY: dict[str, frozenset[str]] = {
     "ignore": frozenset(),
     "forbid": frozenset({"ai_attribution", "ai_author"}),
-    "disclose": frozenset({"ai_disclosure", "ai_co_author", "ai_signoff", "ai_author"}),
+    "disclose": _DISCLOSE_CHECKS,
+    "require": _DISCLOSE_CHECKS,
 }
 _AI_CHECKS: frozenset[str] = frozenset().union(*_AI_CHECKS_BY_POLICY.values())
 
@@ -91,8 +95,8 @@ class ValidationRule:
     # still reports as CC001, but its failure must not point the reader at
     # Conventional Commits.
     enforces_spec: bool = True
-    # CC014 under ``require_ai_disclosure``: a commit with no disclosure at
-    # all fails too, not only one whose AI assistance shows.
+    # CC014 under ``ai_attribution = "require"``: a commit with no
+    # disclosure at all fails too, not only one whose AI assistance shows.
     required: bool = False
 
     @property
@@ -851,12 +855,12 @@ class RuleBuilder:
     ) -> ValidationRule | None:
         """Build one of the AI attribution rules, when the policy asks for it.
 
-        ``forbid`` builds CC013 and CC017. ``disclose`` builds CC014–CC017, each
-        carrying the accepted trailers and the value pattern, so any one of
-        them can judge a message by itself. ``ignore`` builds nothing.
+        ``forbid`` builds CC013 and CC017. ``disclose`` and ``require`` build
+        CC014–CC017, each carrying the accepted trailers and the value
+        pattern, so any one of them can judge a message by itself. ``ignore``
+        builds nothing.
         """
         policy = self._ai_policy()
-        required = self._require_ai_disclosure(policy)
         if catalog_entry.check not in _AI_CHECKS_BY_POLICY[policy]:
             return None
         if policy == "forbid":
@@ -868,6 +872,17 @@ class RuleBuilder:
             )
 
         trailers = self._ai_disclosure_trailers()
+        if policy == "require" and all(
+            t.lower() in PERSON_TRAILER_KEYS for t in trailers
+        ):
+            # "Co-authored-by: none" credits nobody, so a commit no tool
+            # helped would have no line it could write.
+            setting = "[commit] ai_disclosure_trailers"
+            raise ConfigError(
+                f"{setting} needs a trailer such as Assisted-by under "
+                f'ai_attribution = "require"',
+                setting=setting,
+            )
         # The catalog text names the first accepted trailer, the one a fix
         # is written with.
         return ValidationRule(
@@ -877,33 +892,8 @@ class RuleBuilder:
             allowed=trailers,
             error=(catalog_entry.error or "").format(trailer=trailers[0]),
             suggest=(catalog_entry.suggest or "").format(trailer=trailers[0]),
-            required=required and catalog_entry.check == "ai_disclosure",
+            required=policy == "require" and catalog_entry.check == "ai_disclosure",
         )
-
-    def _require_ai_disclosure(self, policy: str) -> bool:
-        """Whether every commit must disclose, ``none`` when no tool helped.
-
-        Only ``disclose`` has a disclosure to require, so the setting under
-        another policy is refused rather than left to enforce nothing.
-        """
-        setting = "[commit] require_ai_disclosure"
-        value = self.commit_config.get(
-            "require_ai_disclosure", DEFAULT_REQUIRE_AI_DISCLOSURE
-        )
-        # A value that is not true or false was refused by _check_booleans.
-        if value and policy != "disclose":
-            raise ConfigError(
-                f'{setting} needs ai_attribution = "disclose", got {policy!r}',
-                setting=setting,
-            )
-        if value and all(
-            t.lower() in PERSON_TRAILER_KEYS for t in self._ai_disclosure_trailers()
-        ):
-            # "Co-authored-by: none" credits nobody, so a commit no tool
-            # helped would have no line it could write.
-            problem = "needs a trailer such as Assisted-by in ai_disclosure_trailers"
-            raise ConfigError(f"{setting} {problem}", setting=setting)
-        return value
 
     def _ai_policy(self) -> str:
         """The ``ai_attribution`` policy, once it is known to be one.

@@ -517,10 +517,12 @@ def _get_parser() -> argparse.ArgumentParser:
         default=None,
         choices=list(AI_ATTRIBUTION_POLICIES),
         metavar="POLICY",
-        help="AI attribution policy: ignore (default), forbid or disclose. "
-        "'forbid' rejects commits with known AI tool signatures; 'disclose' "
-        "accepts AI assistance disclosed with an accepted trailer and "
-        "rejects the tool as a co-author or a sign-off.",
+        help="AI attribution policy: ignore (default), forbid, disclose or "
+        "require. 'forbid' rejects commits with known AI tool signatures; "
+        "'disclose' accepts AI assistance disclosed with an accepted trailer "
+        "and rejects the tool as a co-author or a sign-off; 'require' is "
+        "disclose with a disclosure on every commit, 'Assisted-by: none' when "
+        "no AI tool helped.",
     )
 
     commit_group.add_argument(
@@ -539,15 +541,6 @@ def _get_parser() -> argparse.ArgumentParser:
         metavar="REGEX",
         help="regex the value of an AI disclosure trailer must match "
         "(e.g. '^\\S+/\\S+' for agent/model); empty accepts any value",
-    )
-
-    commit_group.add_argument(
-        "--require-ai-disclosure",
-        type=parse_bool,
-        default=None,
-        metavar="BOOL",
-        help="under --ai-attribution=disclose, require a disclosure trailer on "
-        "every commit, 'Assisted-by: none' when no AI tool helped (true/false)",
     )
 
     commit_group.add_argument(

@@ -2291,6 +2291,19 @@ class TestAiDisclosurePolicy:
         data = json.loads(capsys.readouterr().out)
         return rc, {c["rule_id"]: c for c in data["checks"]}, data
 
+    @pytest.mark.parametrize(
+        ("message", "expected"),
+        [("feat: add caching\n", 1), ("feat: add caching\n\nAssisted-by: none\n", 0)],
+    )
+    def test_require_asks_every_commit(
+        self, mocker, capsys, monkeypatch, pinned_author, message, expected
+    ):
+        rc, by_id, _ = self._run_json(
+            mocker, capsys, monkeypatch, message, "--ai-attribution", "require"
+        )
+        assert rc == expected
+        assert by_id["CC014"]["status"] == ("fail" if expected else "pass")
+
     def test_a_vendor_co_author_line_fails_two_rules_with_one_fix(
         self, mocker, capsys, monkeypatch, pinned_author
     ):
@@ -2338,14 +2351,14 @@ class TestAiDisclosurePolicy:
         mocker.patch("sys.stdin.isatty", return_value=False)
         mocker.patch("sys.stdin.read", return_value="feat: add x\n")
         cfg = tmp_path / "cchk.toml"
-        cfg.write_text('[commit]\nai_attribution = "require"\n')
+        cfg.write_text('[commit]\nai_attribution = "block"\n')
         monkeypatch.setattr("sys.argv", [CMD, "-m", "--config", str(cfg)])
         rc = main()
         err = capsys.readouterr().err
         assert rc == 2
         assert (
-            "Error: [commit] ai_attribution must be one of ignore, forbid, disclose, "
-            "got 'require'"
+            "Error: [commit] ai_attribution must be one of ignore, forbid, "
+            "disclose, require, got 'block'"
         ) in err
         # The setting has a flag and an env var, so the file is not blamed.
         assert str(cfg) not in err
