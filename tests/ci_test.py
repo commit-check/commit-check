@@ -467,8 +467,8 @@ class TestGitLab:
 
         assert ci.main(["--message=false", "--branch=false"]) == 0
         out = capfd.readouterr().out
-        assert "the issue reference rule (CC502) is not decided" in out
-        assert "CC502" not in out.replace("(CC502)", "")
+        assert "does not meet CC502," in out and "it is not decided" in out
+        assert "CC502 issue-reference" not in out
 
         monkeypatch.setenv("CI_MERGE_REQUEST_DESCRIPTION", "Closes #12. " + "x " * 1300)
         assert ci.main(["--message=false", "--branch=false"]) == 0
@@ -490,7 +490,7 @@ class TestGitLab:
         monkeypatch.setenv("CI_MERGE_REQUEST_DESCRIPTION_IS_TRUNCATED", "true")
 
         assert ci.main(["--message=false", "--branch=false"]) == 0
-        assert "(CC502) is not decided" in capfd.readouterr().out
+        assert "does not meet CC502," in capfd.readouterr().out
 
     @pytest.mark.parametrize(
         "config",
@@ -516,6 +516,53 @@ class TestGitLab:
 
         assert ci.main(["--message=false", "--branch=false"]) == 2
         assert "Merge request description\n" in capfd.readouterr().out
+
+    def test_the_length_and_sections_alone_check_the_description(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capfd: pytest.CaptureFixture[str],
+    ) -> None:
+        work = gitlab_checkout(Upstream(tmp_path, GOOD), tmp_path, monkeypatch)
+        (work / "cchk.toml").write_text(
+            "[pull_request]\ndescription_min_length = 20\n"
+            'required_sections = ["Summary"]\n'
+        )
+        monkeypatch.setenv("CI_MERGE_REQUEST_DESCRIPTION", "## Summary\n<!-- what -->")
+
+        assert ci.main(["--message=false", "--branch=false"]) == 1
+        out = capfd.readouterr().out
+        assert "CC503" in out
+        assert "CC504" in out
+
+        monkeypatch.setenv(
+            "CI_MERGE_REQUEST_DESCRIPTION",
+            "## Summary\nAdds the login form to the app.",
+        )
+        assert ci.main(["--message=false", "--branch=false"]) == 0
+        assert "Merge request description\n  passed" in capfd.readouterr().out
+
+    def test_a_cut_description_leaves_every_unmet_rule_open(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capfd: pytest.CaptureFixture[str],
+    ) -> None:
+        """A section or a reference may be in the part GitLab left out."""
+        work = gitlab_checkout(Upstream(tmp_path, GOOD), tmp_path, monkeypatch)
+        (work / "cchk.toml").write_text(
+            "[pull_request]\nrequire_issue_reference = true\n"
+            'description_min_length = 20\nrequired_sections = ["Testing"]\n'
+        )
+        monkeypatch.setenv(
+            "CI_MERGE_REQUEST_DESCRIPTION", "## Summary\n" + "Adds the form. " * 180
+        )
+        monkeypatch.setenv("CI_MERGE_REQUEST_DESCRIPTION_IS_TRUNCATED", "true")
+
+        assert ci.main(["--message=false", "--branch=false"]) == 0
+        out = capfd.readouterr().out
+        assert "does not meet CC502, CC504, and the rest" in out
+        assert "they are not decided" in out
 
     def test_no_description_check_without_a_reason(
         self,

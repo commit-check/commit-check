@@ -277,8 +277,9 @@ def _get_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="check a pull or merge request description piped on stdin against "
         "every rule a description can meet: its AI attribution (CC013 to "
-        "CC016), its AI declaration (CC501) and its issue reference (CC502), "
-        "each when the config turns it on; implies --message",
+        "CC016), its AI declaration (CC501), its issue reference (CC502), its "
+        "length (CC503) and its sections (CC504), each when the config turns "
+        "it on; implies --message",
     )
     # The name it shipped with in 2.20.1, kept so existing scripts still work.
     check_group.add_argument(

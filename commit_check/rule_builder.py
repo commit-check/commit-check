@@ -209,38 +209,95 @@ _BOOLEAN_SETTINGS = tuple(
 
 
 def _declaration_checkboxes(section: dict[str, Any]) -> list[str]:
-    """``[pull_request] ai_declaration_checkboxes``, as the boxes' texts.
+    """``[pull_request] ai_declaration_checkboxes``, as the boxes' texts."""
+    return _text_list(
+        section,
+        "ai_declaration_checkboxes",
+        what="the boxes' texts",
+        example='["No AI tools were used", "AI tools were used"]',
+        entry="the text of one box",
+    )
 
-    A single string is one box. A list is not split on commas, as other
+
+def _text_list(
+    section: dict[str, Any],
+    key: str,
+    *,
+    what: str,
+    example: str,
+    entry: str = "the heading of one section",
+) -> list[str]:
+    """A ``[pull_request]`` list of texts from the pull request template.
+
+    A single string is one text. A list is not split on commas, as other
     lists are, because a box's text is a sentence and may hold one
     ("If AI tools were used, I have disclosed which ones"). Anything else,
-    or an empty text, is refused rather than read as "no declaration
-    asked for", which would leave the rule the author wrote unenforced.
+    or an empty text, is refused rather than read as "nothing asked for",
+    which would leave the rule the author wrote unenforced. Spaces are
+    collapsed, and a text given twice, in any case, is kept once.
     """
-    setting = "[pull_request] ai_declaration_checkboxes"
-    raw = section.get("ai_declaration_checkboxes")
+    setting = f"[pull_request] {key}"
+    raw = section.get(key)
     if raw is None:
         return []
     if isinstance(raw, str):
         raw = [raw]
     if not isinstance(raw, list) or not all(isinstance(item, str) for item in raw):
         raise ConfigError(
-            f"{setting} must be a list of the boxes' texts, e.g. "
-            '["No AI tools were used", "AI tools were used"], got ' + repr(raw),
+            f"{setting} must be a list of {what}, e.g. {example}, got {raw!r}",
             setting=setting,
         )
-    options: list[str] = []
+    texts: list[str] = []
     for item in raw:
         text = " ".join(item.split())
         if not text:
             raise ConfigError(
-                f"{setting} cannot hold an empty text: each entry is the text "
-                "of one box in the pull request template",
+                f"{setting} cannot hold an empty text: each entry is {entry} "
+                "in the pull request template",
                 setting=setting,
             )
-        if text.casefold() not in {o.casefold() for o in options}:
-            options.append(text)
-    return options
+        if text.casefold() not in {t.casefold() for t in texts}:
+            texts.append(text)
+    return texts
+
+
+def _description_length_rule(section: dict[str, Any]) -> ValidationRule | None:
+    """CC503, when ``[pull_request] description_min_length`` is above 0."""
+    setting = "[pull_request] description_min_length"
+    length = section.get("description_min_length", 0)
+    # bool is an int: ``true`` would become a minimum of 1 character.
+    if isinstance(length, bool) or not isinstance(length, int):
+        raise ConfigError(
+            f"{setting} must be a whole number, got {length!r}", setting=setting
+        )
+    if length <= 0:
+        return None
+    catalog_entry = RULES_BY_CHECK["description_min_length"]
+    return ValidationRule(
+        check=catalog_entry.check,
+        value=length,
+        error=(catalog_entry.error or "").format(min_len=length),
+        suggest=catalog_entry.suggest,
+    )
+
+
+def _required_sections_rule(section: dict[str, Any]) -> ValidationRule | None:
+    """CC504, when ``[pull_request] required_sections`` names sections."""
+    sections = _text_list(
+        section,
+        "required_sections",
+        what="the sections' headings",
+        example='["Summary", "How was this tested"]',
+    )
+    if not sections:
+        return None
+    catalog_entry = RULES_BY_CHECK["required_sections"]
+    return ValidationRule(
+        check=catalog_entry.check,
+        allowed=sections,
+        error=catalog_entry.error,
+        suggest=(catalog_entry.suggest or "").format(sections=", ".join(sections)),
+    )
 
 
 def _issue_reference_rule(section: dict[str, Any]) -> ValidationRule | None:
@@ -558,9 +615,10 @@ class RuleBuilder:
         """Build the pull request rules.
 
         CC501 exists only when ``[pull_request] ai_declaration_checkboxes``
-        names the boxes, and CC502 only when ``require_issue_reference`` is
-        true; the table is otherwise the GitHub App's, and its other keys
-        are not read here.
+        names the boxes, CC502 only when ``require_issue_reference`` is true,
+        CC503 only when ``description_min_length`` is above 0 and CC504 only
+        when ``required_sections`` names sections; the table is otherwise the
+        GitHub App's, and its other keys are not read here.
         """
         section = self.config.get("pull_request", {})
         if not isinstance(section, dict):
@@ -578,9 +636,13 @@ class RuleBuilder:
                     suggest=(catalog_entry.suggest or "").format(options=listed),
                 )
             )
-        issue_rule = _issue_reference_rule(section)
-        if issue_rule:
-            rules.append(issue_rule)
+        for rule in (
+            _issue_reference_rule(section),
+            _description_length_rule(section),
+            _required_sections_rule(section),
+        ):
+            if rule:
+                rules.append(rule)
         return rules
 
     def _build_tag_rules(self) -> list[ValidationRule]:

@@ -2288,13 +2288,14 @@ class _CodeBlocks:
             self.in_list = False
 
 
-def _visible_lines(text: str) -> list[str]:
+def _visible_lines(text: str, *, with_code: bool = False) -> list[str]:
     """The lines of *text* a reader sees as text: comments and code left out.
 
     A template keeps its instructions in an HTML comment, and an example in a
     code block: a box shown there is not one the author ticked. A line of a
     code block is kept as an empty one, so the lines on either side stay
-    apart.
+    apart. *with_code* keeps the code itself, all but a fence's own lines:
+    code the author pasted is something they wrote.
     """
     lines = []
     blocks = _CodeBlocks()
@@ -2304,7 +2305,8 @@ def _visible_lines(text: str) -> list[str]:
             lines.append("" if in_comment else line)
             blocks.after_blank = True
         elif not in_comment and blocks.is_code(line):
-            lines.append("")
+            fence_line = _FENCE_OPEN.match(line) is not None
+            lines.append(line if with_code and not fence_line else "")
         else:
             blocks.after_blank = False
             shown, in_comment = _without_comments(line, in_comment)
@@ -2397,6 +2399,173 @@ class AiDeclarationValidator(BaseValidator):
                     f"and tick the box that applies: {boxes_md}"
                 ),
             )
+        return ValidationResult.FAIL
+
+
+#: The start of an ATX heading: its run of ``#``, then a space or the end.
+_HEADING_LINE = re.compile(r" {0,3}(#{1,6})(?:[ \t]|$)")
+
+
+def _heading(line: str) -> tuple[int, str] | None:
+    """A heading's level and text, without the optional closing ``#`` run.
+
+    Taken apart by hand: a regex with a lazy text and a closing run to find
+    after it took seconds on a heading padded with spaces.
+    """
+    start = _HEADING_LINE.match(line)
+    if not start:
+        return None
+    text = line[start.end() :].strip()
+    without_hashes = text.rstrip("#")
+    if not without_hashes or without_hashes[-1] in " \t":
+        text = without_hashes.strip()
+    return len(start.group(1)), text
+
+
+#: The underline of a heading: a row of ``=`` (level 1) or ``-`` (level 2).
+_SETEXT_UNDERLINE = re.compile(r" {0,3}(=+|-+)[ \t]*$")
+#: A task-list item, ticked or not, whatever follows its box.
+_TASK_ITEM = re.compile(r" {0,3}(?:[-*+]|\d{1,9}[.)])[ \t]+\[([ xX])\](?:[ \t]|$)")
+
+
+def _lines_and_code(text: str) -> list[tuple[str, bool]]:
+    """Each line a reader sees, and whether it is code.
+
+    Code is kept for what it says, but a heading or a box in it is not one.
+    A heading underlined with ``===`` or ``---`` is given as ``#`` or ``##``
+    and its underline as an empty line, so one test finds both kinds.
+    """
+    lines = [
+        (full, not plain and bool(full.strip()))
+        for plain, full in zip(
+            _visible_lines(text), _visible_lines(text, with_code=True), strict=True
+        )
+    ]
+    for i in range(1, len(lines)):
+        underline = None if lines[i][1] else _SETEXT_UNDERLINE.match(lines[i][0])
+        title, code = lines[i - 1]
+        if (
+            underline
+            and not code
+            and title.strip()
+            and not _HEADING_LINE.match(title)
+            and not _BLOCK_START.match(title)
+        ):
+            marks = "#" if underline.group(1)[0] == "=" else "##"
+            lines[i - 1] = (f"{marks} {title.strip()}", False)
+            lines[i] = ("", False)
+    return lines
+
+
+def own_words(text: str) -> str:
+    """What the author of a pull request description wrote themselves.
+
+    A template's instructions (HTML comments), its headings and its task
+    list are left out, so an untouched template comes to nothing. Code
+    counts: the author pasted it. Runs of white space count as one space.
+    """
+    kept = [
+        line
+        for line, code in _lines_and_code(text)
+        if code or not (_HEADING_LINE.match(line) or _TASK_ITEM.match(line))
+    ]
+    return " ".join(" ".join(kept).split())
+
+
+def _section_name(text: str) -> str:
+    """A heading's or a required section's text, as the two are compared."""
+    return _plain(text).rstrip(":").rstrip()
+
+
+def filled_sections(text: str) -> dict[str, bool]:
+    """Each heading of *text*, by name, and whether its section has content.
+
+    A section runs to the next heading of its level or a higher one. Its
+    content is any line but a subheading, a blank one, or a box nobody
+    ticked: an empty template section has only those. When a name heads
+    two sections, it is filled if either is.
+    """
+    sections: dict[str, bool] = {}
+    open_sections: list[tuple[int, str]] = []
+    for line, code in _lines_and_code(text):
+        heading = None if code else _heading(line)
+        if heading:
+            level, title = heading
+            while open_sections and open_sections[-1][0] >= level:
+                open_sections.pop()
+            name = _section_name(title)
+            open_sections.append((level, name))
+            sections.setdefault(name, False)
+            continue
+        task = None if code else _TASK_ITEM.match(line)
+        if not line.strip() or (task and task.group(1) == " "):
+            continue
+        for _level, name in open_sections:
+            sections[name] = True
+    return sections
+
+
+class DescriptionLengthValidator(BaseValidator):
+    """Judges whether a pull request description says enough (CC503).
+
+    It counts the author's own words (see :func:`own_words`), so a template
+    left as it came, or one word under it, fails.
+    """
+
+    def validate(self, context: ValidationContext) -> ValidationResult:
+        if self._should_skip_commit_validation(context):
+            return ValidationResult.SKIP
+
+        words = own_words(self._get_commit_message(context))
+        minimum = int(self.rule.value or 0)
+        self._checked_value = words or "(none)"
+        if len(words) >= minimum:
+            return ValidationResult.PASS
+        self._print_failure(
+            self._checked_value,
+            error=(
+                "The pull request description is too short: "
+                f"{len(words)} of at least {minimum} characters"
+            ),
+        )
+        return ValidationResult.FAIL
+
+
+class RequiredSectionsValidator(BaseValidator):
+    """Judges whether a pull request description fills its sections (CC504).
+
+    Each section named in ``[pull_request] required_sections`` must be
+    there, under a heading of any level, with something written in it.
+    "N/A" counts: it is an answer. A section deleted is not one filled.
+    """
+
+    def validate(self, context: ValidationContext) -> ValidationResult:
+        if self._should_skip_commit_validation(context):
+            return ValidationResult.SKIP
+
+        required = self.rule.allowed or []
+        sections = filled_sections(self._get_commit_message(context))
+        missing = [name for name in required if _section_name(name) not in sections]
+        empty = [
+            name
+            for name in required
+            if _section_name(name) in sections and not sections[_section_name(name)]
+        ]
+        if not missing and not empty:
+            return ValidationResult.PASS
+
+        problems = []
+        if missing:
+            noun = "section" if len(missing) == 1 else "sections"
+            problems.append(f"has no {_quoted(missing, 'or')} {noun}")
+        if empty:
+            noun = "section" if len(empty) == 1 else "sections"
+            problems.append(f"leaves the {_quoted(empty, 'and')} {noun} empty")
+        self._checked_value = ", ".join(missing + empty)
+        self._print_failure(
+            self._checked_value,
+            error="The pull request description " + " and ".join(problems),
+        )
         return ValidationResult.FAIL
 
 
@@ -2608,6 +2777,8 @@ class ValidationEngine:
         "ai_author": AiAuthorValidator,
         "ai_declaration": AiDeclarationValidator,
         "issue_reference": IssueReferenceValidator,
+        "description_min_length": DescriptionLengthValidator,
+        "required_sections": RequiredSectionsValidator,
         "tag": TagValidator,
         "file_size": FilesValidator,
         "file_pattern": FilesValidator,
