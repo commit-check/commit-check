@@ -2492,17 +2492,35 @@ def _paragraph_start(lines: list[tuple[str, bool]], end: int) -> int:
     return start
 
 
+def _is_layout(line: str) -> bool:
+    """Whether *line* only lays out a template: a rule or an empty bullet.
+
+    A template puts ``---`` between its sections and ``- `` where a list
+    goes; neither is something the author wrote.
+    """
+    marker = line.strip()
+    empty_bullet = marker in ("-", "*", "+") or (
+        marker[-1:] in (".", ")")
+        and marker[:-1].isascii()
+        and marker[:-1].isdigit()
+        and len(marker) <= 10
+    )
+    return empty_bullet or _is_thematic_break(line)
+
+
 def own_words(text: str) -> str:
     """What the author of a pull request description wrote themselves.
 
-    A template's instructions (HTML comments), its headings and its task
-    list are left out, so an untouched template comes to nothing. Code
+    A template's instructions (HTML comments), its headings, its task list,
+    its rules and its empty bullets are left out, so an untouched template
+    comes to nothing. Code
     counts: the author pasted it. Runs of white space count as one space.
     """
     kept = [
         line
         for line, code in _lines_and_code(text)
-        if code or not (_HEADING_LINE.match(line) or _TASK_ITEM.match(line))
+        if code
+        or not (_HEADING_LINE.match(line) or _TASK_ITEM.match(line) or _is_layout(line))
     ]
     return " ".join(" ".join(kept).split())
 
@@ -2513,10 +2531,14 @@ def _section_name(text: str) -> str:
 
 
 def _fills_a_section(line: str, code: bool) -> bool:
-    """Whether *line* is content: not blank, and not a box nobody ticked."""
+    """Whether *line* is content: not blank, layout, or a box nobody ticked."""
     if not line.strip():
         return False
-    task = None if code else _TASK_ITEM.match(line)
+    if code:
+        return True
+    if _is_layout(line):
+        return False
+    task = _TASK_ITEM.match(line)
     return not task or task.group(1) != " "
 
 
@@ -2524,8 +2546,8 @@ def filled_sections(text: str) -> dict[str, bool]:
     """Each heading of *text*, by name, and whether its section has content.
 
     A section runs to the next heading of its level or a higher one. Its
-    content is any line but a subheading, a blank one, or a box nobody
-    ticked: an empty template section has only those. When a name heads
+    content is any line but a subheading, a blank one, a rule, an empty
+    bullet, or a box nobody ticked: an empty template section has only those. When a name heads
     two sections, it is filled if either is.
     """
     sections: dict[str, bool] = {}

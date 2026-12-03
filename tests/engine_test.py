@@ -5641,7 +5641,24 @@ class TestRequiredSections:
     def test_an_underlined_heading_starts_after_a_rule(self, rule):
         text = f"{rule}\nSummary\n---\nN/A"
         assert filled_sections(text) == {"summary": True}
-        assert own_words(text) == f"{rule} N/A"
+        assert own_words(text) == "N/A"
+
+    def test_a_rule_between_sections_fills_neither(self):
+        """Templates put ``---`` between their sections."""
+        for rule in ("---", "***", "___", "- - -"):
+            text = f"## Summary\n<!-- What and why -->\n\n{rule}\n\n## Testing\n"
+            assert filled_sections(text) == {"summary": False, "testing": False}
+            assert own_words(text) == ""
+
+    @pytest.mark.parametrize("bullet", ["-", "- ", "*", "+ ", "1.", "2)"])
+    def test_an_empty_bullet_fills_nothing(self, bullet):
+        text = f"## Changes\n{bullet}\n{bullet}\n\n## Testing\nRan the suite."
+        assert filled_sections(text) == {"changes": False, "testing": True}
+        assert own_words(text) == "Ran the suite."
+        assert filled_sections("## Changes\n- Adds the form.") == {"changes": True}
+
+    def test_a_rule_in_code_is_code(self):
+        assert filled_sections("## Example\n```\n---\n```") == {"example": True}
 
     def test_a_rule_under_a_list_item_or_a_blank_line_is_no_heading(self):
         assert filled_sections("- item\n---\n\n---\nx") == {}
