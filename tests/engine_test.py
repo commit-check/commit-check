@@ -5613,6 +5613,17 @@ class TestRequiredSections:
         assert filled_sections(text) == {"summary": True, "testing": False}
         assert own_words(text) == "Adds the form."
 
+    def test_an_underlined_heading_may_take_two_lines(self):
+        text = "How was this\ntested\n---\nN/A"
+        assert filled_sections(text) == {"how was this tested": True}
+        assert own_words(text) == "N/A"
+
+    def test_a_fence_of_the_other_kind_is_code(self):
+        """``` inside a ~~~ block is code, not the block's end."""
+        text = "## Example\n~~~~\n```example\n~~~~"
+        assert filled_sections(text) == {"example": True}
+        assert own_words(text) == "```example"
+
     def test_a_rule_under_a_list_item_or_a_blank_line_is_no_heading(self):
         assert filled_sections("- item\n---\n\n---\nx") == {}
 

@@ -2301,12 +2301,15 @@ def _visible_lines(text: str, *, with_code: bool = False) -> list[str]:
     blocks = _CodeBlocks()
     in_comment = False
     for line in text.splitlines():
+        fence = blocks.fence
         if not line.strip() and not blocks.fence:
             lines.append("" if in_comment else line)
             blocks.after_blank = True
         elif not in_comment and blocks.is_code(line):
-            fence_line = _FENCE_OPEN.match(line) is not None
-            lines.append(line if with_code and not fence_line else "")
+            # A line that opens or closes a fence changes it; any other line,
+            # ``` inside a ~~~ block too, is code.
+            delimiter = blocks.fence != fence
+            lines.append(line if with_code and not delimiter else "")
         else:
             blocks.after_blank = False
             shown, in_comment = _without_comments(line, in_comment)
@@ -2447,18 +2450,33 @@ def _lines_and_code(text: str) -> list[tuple[str, bool]]:
     ]
     for i in range(1, len(lines)):
         underline = None if lines[i][1] else _SETEXT_UNDERLINE.match(lines[i][0])
-        title, code = lines[i - 1]
-        if (
-            underline
-            and not code
-            and title.strip()
-            and not _HEADING_LINE.match(title)
-            and not _BLOCK_START.match(title)
-        ):
+        start = _paragraph_start(lines, i) if underline else i
+        if underline and start < i:
             marks = "#" if underline.group(1)[0] == "=" else "##"
-            lines[i - 1] = (f"{marks} {title.strip()}", False)
-            lines[i] = ("", False)
+            title = " ".join(line.strip() for line, _code in lines[start:i])
+            lines[start : i + 1] = [(f"{marks} {title}", False)] + [("", False)] * (
+                i - start
+            )
     return lines
+
+
+def _paragraph_start(lines: list[tuple[str, bool]], end: int) -> int:
+    """Where the paragraph that ends before line *end* starts, or *end*.
+
+    A heading's underline makes the whole paragraph above it the heading.
+    """
+    start = end
+    while start > 0:
+        line, code = lines[start - 1]
+        if (
+            code
+            or not line.strip()
+            or _HEADING_LINE.match(line)
+            or _BLOCK_START.match(line)
+        ):
+            break
+        start -= 1
+    return start
 
 
 def own_words(text: str) -> str:
