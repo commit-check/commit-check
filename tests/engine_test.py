@@ -5560,6 +5560,19 @@ class TestRequiredSections:
         assert filled_sections("## Checklist\n- [ ] Tests") == {"checklist": False}
         assert filled_sections("## Checklist\n- [x] Tests") == {"checklist": True}
 
+    def test_a_nested_box_is_a_box(self):
+        text = "## Checklist\n- [ ] Parent\n    - [ ] Child"
+        assert filled_sections(text) == {"checklist": False}
+        assert own_words(text) == ""
+        assert filled_sections(text.replace("- [ ] Child", "- [x] Child")) == {
+            "checklist": True
+        }
+
+    def test_a_box_in_an_indented_code_block_is_code(self):
+        text = "## Example\n\n    - [ ] pasted"
+        assert filled_sections(text) == {"example": True}
+        assert own_words(text) == "- [ ] pasted"
+
     def test_a_heading_in_code_or_a_comment_is_not_one(self):
         text = "```\n## Summary\n- [ ] x\n```\n<!-- ## Testing -->"
         assert filled_sections(text) == {}
@@ -5623,6 +5636,12 @@ class TestRequiredSections:
         text = "## Example\n~~~~\n```example\n~~~~"
         assert filled_sections(text) == {"example": True}
         assert own_words(text) == "```example"
+
+    @pytest.mark.parametrize("rule", ["----", "***", "_ _ _"])
+    def test_an_underlined_heading_starts_after_a_rule(self, rule):
+        text = f"{rule}\nSummary\n---\nN/A"
+        assert filled_sections(text) == {"summary": True}
+        assert own_words(text) == f"{rule} N/A"
 
     def test_a_rule_under_a_list_item_or_a_blank_line_is_no_heading(self):
         assert filled_sections("- item\n---\n\n---\nx") == {}

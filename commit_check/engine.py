@@ -2431,8 +2431,9 @@ def _heading(line: str) -> tuple[int, str] | None:
 
 #: The underline of a heading: a row of ``=`` (level 1) or ``-`` (level 2).
 _SETEXT_UNDERLINE = re.compile(r" {0,3}(=+|-+)[ \t]*$")
-#: A task-list item, ticked or not, whatever follows its box.
-_TASK_ITEM = re.compile(r" {0,3}(?:[-*+]|\d{1,9}[.)])[ \t]+\[([ xX])\](?:[ \t]|$)")
+#: A task-list item, ticked or not, whatever follows its box. It may be
+#: nested under another item; an indented code block is told apart first.
+_TASK_ITEM = re.compile(r"[ \t]*(?:[-*+]|\d{1,9}[.)])[ \t]+\[([ xX])\](?:[ \t]|$)")
 
 
 def _lines_and_code(text: str) -> list[tuple[str, bool]]:
@@ -2460,6 +2461,17 @@ def _lines_and_code(text: str) -> list[tuple[str, bool]]:
     return lines
 
 
+def _is_thematic_break(line: str) -> bool:
+    """Whether *line* is a rule such as ``---`` or ``* * *``: it ends a paragraph."""
+    marks = line.replace(" ", "").replace("\t", "")
+    return (
+        len(line) - len(line.lstrip(" ")) < 4
+        and len(marks) >= 3
+        and marks == marks[0] * len(marks)
+        and marks[0] in "-*_"
+    )
+
+
 def _paragraph_start(lines: list[tuple[str, bool]], end: int) -> int:
     """Where the paragraph that ends before line *end* starts, or *end*.
 
@@ -2473,6 +2485,7 @@ def _paragraph_start(lines: list[tuple[str, bool]], end: int) -> int:
             or not line.strip()
             or _HEADING_LINE.match(line)
             or _BLOCK_START.match(line)
+            or _is_thematic_break(line)
         ):
             break
         start -= 1
