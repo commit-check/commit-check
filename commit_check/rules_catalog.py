@@ -341,7 +341,8 @@ BRANCH_RULES = [
 ]
 
 # Pull request rules. They read text that is not a commit message, so
-# they run under ``--ai-attribution-only`` and never under ``--message``.
+# they run under ``--pr-body`` (CC501 under ``--ai-attribution-only`` too)
+# and never under ``--message``.
 PULL_REQUEST_RULES = [
     # Built only when [pull_request] ai_declaration_checkboxes lists the boxes
     # the project's pull request template asks the author to tick.
@@ -351,6 +352,14 @@ PULL_REQUEST_RULES = [
         regex=None,
         error="The pull request description does not say whether AI tools were used",
         suggest="Tick exactly one of the AI declaration boxes: {options}",
+    ),
+    # Built only when [pull_request] require_issue_reference is true.
+    RuleCatalogEntry(
+        rule_id="CC502",
+        check="issue_reference",
+        regex=None,  # [pull_request] issue_reference_pattern, or the default
+        error="The pull request description does not reference an issue",
+        suggest='Name the issue this change is for, e.g. "Fixes #123"',
     ),
 ]
 
@@ -399,8 +408,13 @@ MESSAGE_CHECKS: frozenset[str] = frozenset(
 #: AI declaration a description must make (CC501). CC017 is left out: it
 #: judges a commit's author, which such text does not have.
 AI_TEXT_CHECKS: frozenset[str] = frozenset(
-    {"ai_attribution", "ai_disclosure", "ai_co_author", "ai_signoff"}
-) | frozenset(entry.check for entry in PULL_REQUEST_RULES)
+    {"ai_attribution", "ai_disclosure", "ai_co_author", "ai_signoff", "ai_declaration"}
+)
+#: What ``--pr-body`` runs: every rule a pull or merge request description
+#: can meet, the AI ones above and the other pull request rules (CC502).
+PR_BODY_CHECKS: frozenset[str] = AI_TEXT_CHECKS | frozenset(
+    entry.check for entry in PULL_REQUEST_RULES
+)
 #: What ``--pr-title`` runs: the ``--message`` rules a one-line pull or merge
 #: request title can meet. A title has no body (CC011, CC018), no trailer to
 #: carry a sign-off (CC012) and no author of its own (CC017); those stay with

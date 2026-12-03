@@ -15,6 +15,7 @@ from commit_check import (
     DEFAULT_BRANCH_NAMES,
     DEFAULT_BRANCH_TYPES,
     DEFAULT_COMMIT_TYPES,
+    DEFAULT_ISSUE_REFERENCE_PATTERN,
     DEFAULT_PUSH_RULES,
     DEFAULT_TAG_REGEX,
     GIT_MERGE_SUBJECT_PATTERN,
@@ -240,6 +241,37 @@ def _declaration_checkboxes(section: dict[str, Any]) -> list[str]:
         if text.casefold() not in {o.casefold() for o in options}:
             options.append(text)
     return options
+
+
+def _issue_reference_rule(section: dict[str, Any]) -> ValidationRule | None:
+    """CC502, when ``[pull_request] require_issue_reference`` is true.
+
+    ``issue_reference_pattern`` replaces what counts as naming an issue; it
+    is refused when the rule is off too, so a typo in it does not wait to
+    surface until the day the rule is turned on.
+    """
+    required = section.get("require_issue_reference", False)
+    if not isinstance(required, bool):
+        setting = "[pull_request] require_issue_reference"
+        raise ConfigError(
+            f"{setting} must be true or false, got {required!r}", setting=setting
+        )
+    setting = "[pull_request] issue_reference_pattern"
+    pattern = _string_setting(section.get("issue_reference_pattern", ""), setting)
+    if pattern:
+        _checked_regex(pattern, setting)
+    if not required:
+        return None
+    catalog_entry = RULES_BY_CHECK["issue_reference"]
+    suggest = catalog_entry.suggest
+    if pattern:
+        suggest = f"Name the issue this change is for, in a form that matches {pattern}"
+    return ValidationRule(
+        check=catalog_entry.check,
+        regex=pattern or DEFAULT_ISSUE_REFERENCE_PATTERN,
+        error=catalog_entry.error,
+        suggest=suggest,
+    )
 
 
 def _check_booleans(config: dict[str, Any]) -> None:
@@ -526,25 +558,30 @@ class RuleBuilder:
         """Build the pull request rules.
 
         CC501 exists only when ``[pull_request] ai_declaration_checkboxes``
-        names the boxes; the table is otherwise the GitHub App's, and its
-        other keys are not read here.
+        names the boxes, and CC502 only when ``require_issue_reference`` is
+        true; the table is otherwise the GitHub App's, and its other keys
+        are not read here.
         """
         section = self.config.get("pull_request", {})
         if not isinstance(section, dict):
             return []
+        rules = []
         options = _declaration_checkboxes(section)
-        if not options:
-            return []
-        catalog_entry = RULES_BY_CHECK["ai_declaration"]
-        listed = ", ".join(f'"{option}"' for option in options)
-        return [
-            ValidationRule(
-                check=catalog_entry.check,
-                allowed=options,
-                error=catalog_entry.error,
-                suggest=(catalog_entry.suggest or "").format(options=listed),
+        if options:
+            catalog_entry = RULES_BY_CHECK["ai_declaration"]
+            listed = ", ".join(f'"{option}"' for option in options)
+            rules.append(
+                ValidationRule(
+                    check=catalog_entry.check,
+                    allowed=options,
+                    error=catalog_entry.error,
+                    suggest=(catalog_entry.suggest or "").format(options=listed),
+                )
             )
-        ]
+        issue_rule = _issue_reference_rule(section)
+        if issue_rule:
+            rules.append(issue_rule)
+        return rules
 
     def _build_tag_rules(self) -> list[ValidationRule]:
         """Build tag-related validation rules.

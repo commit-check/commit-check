@@ -25,6 +25,7 @@ from commit_check.rules_catalog import (
     BRANCH_CHECKS,
     FILES_CHECKS,
     MESSAGE_CHECKS,
+    PR_BODY_CHECKS,
     PR_TITLE_CHECKS,
 )
 from commit_check.util import (
@@ -270,6 +271,14 @@ def _get_parser() -> argparse.ArgumentParser:
         "message rules a one-line title can meet: every --message rule but a "
         "body (CC011), a sign-off (CC012) and an AI author (CC017); implies "
         "--message",
+    )
+    check_group.add_argument(
+        "--pr-body",
+        action="store_true",
+        help="check a pull or merge request description piped on stdin against "
+        "every rule a description can meet: its AI attribution (CC013 to "
+        "CC016), its AI declaration (CC501) and its issue reference (CC502), "
+        "each when the config turns it on; implies --message",
     )
     # The name it shipped with in 2.20.1, kept so existing scripts still work.
     check_group.add_argument(
@@ -735,7 +744,7 @@ def _resolve_commit_message_source(
         return None, args.commit_msg_file
 
     stdin_content = stdin_reader.read_piped_input()
-    if args.ai_attribution_only or args.pr_title:
+    if args.ai_attribution_only or args.pr_title or args.pr_body:
         # The text under test is what was piped, a pull request description
         # or title say. None of it is empty text: falling back to HEAD would
         # judge the last commit's message in its place.
@@ -815,7 +824,9 @@ def _get_requested_checks(args: argparse.Namespace) -> set[str]:
     requested_checks: set[str] = set()
 
     if args.message:
-        if args.ai_attribution_only:
+        if args.pr_body:
+            requested_checks |= PR_BODY_CHECKS
+        elif args.ai_attribution_only:
             requested_checks |= AI_TEXT_CHECKS
         elif args.pr_title:
             requested_checks |= PR_TITLE_CHECKS
@@ -901,18 +912,31 @@ def main() -> int:
 
     try:
         if args.pr_title and (
-            args.ai_attribution_only or args.commit_msg_file or args.rev is not None
+            args.ai_attribution_only
+            or args.pr_body
+            or args.commit_msg_file
+            or args.rev is not None
         ):
             # Each of these names its own text to check; a title is only
             # ever piped in, and stdin cannot be two texts at once.
             parser.error(
                 "--pr-title checks a title piped on stdin; it cannot be "
-                "combined with --ai-attribution-only, --rev or a commit "
-                "message file"
+                "combined with --pr-body, --ai-attribution-only, --rev or a "
+                "commit message file"
+            )
+        if args.pr_body and (args.commit_msg_file or args.rev is not None):
+            parser.error(
+                "--pr-body checks a description piped on stdin; it cannot be "
+                "combined with --rev or a commit message file"
             )
 
         # Handle positional commit_msg_file argument for pre-commit compatibility
-        if args.commit_msg_file or args.ai_attribution_only or args.pr_title:
+        if (
+            args.commit_msg_file
+            or args.ai_attribution_only
+            or args.pr_title
+            or args.pr_body
+        ):
             args.message = True
 
         if args.rev is not None:
@@ -1026,7 +1050,7 @@ def main() -> int:
             and (stdin_content is None or stdin_is_message),
             stdin_is_message=stdin_is_message,
             push_from_pre_commit=push_from_pre_commit,
-            not_a_commit=args.ai_attribution_only or args.pr_title,
+            not_a_commit=args.ai_attribution_only or args.pr_title or args.pr_body,
         )
 
         # Run validation – choose output mode based on --format

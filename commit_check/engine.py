@@ -175,7 +175,7 @@ class ValidationContext:
     # commits the remote lacks, so a ref pushed alongside it -- a tag that
     # ``git push --follow-tags`` sends after a branch -- is not in the line.
     push_from_pre_commit: bool = False
-    # Set by --ai-attribution-only and --pr-title: the text is not a commit
+    # Set by --ai-attribution-only, --pr-body and --pr-title: the text is not a commit
     # message (a pull request description or title), so advice must not tell
     # the reader to re-commit.
     not_a_commit: bool = False
@@ -2131,53 +2131,184 @@ def _plain(text: str) -> str:
     return " ".join(_EMPHASIS.sub("", text).split()).casefold()
 
 
+#: A run of backticks, which opens or closes an inline code span.
+_BACKTICKS = re.compile(r"`+")
+#: A list item's marker: a bullet or a number, then a space or the line's end.
+_LIST_ITEM = re.compile(r" {0,3}(?:[-*+]|\d{1,9}[.)])(?:[ \t]|$)")
+#: A line indented as code: four spaces, or a tab within the first four.
+_CODE_INDENT = re.compile(r" {0,3}\t| {4}")
+#: A line that starts a block of its own, a list item or a heading: a code
+#: span does not reach across it.
+_BLOCK_START = re.compile(r" {0,3}(?:[-*+]|\d{1,9}[.)]|#{1,6})(?:[ \t]|$)")
+#: A heading, which is one line: the next line starts another block.
+_HEADING = re.compile(r" {0,3}#{1,6}(?:[ \t]|$)")
+#: A line of a block quote.
+_QUOTE = re.compile(r" {0,3}>")
+
+
+def _code_span_closers(text: str) -> tuple[list[tuple[int, int]], list[int | None]]:
+    """The runs of backticks in *text*, and the run that closes each one.
+
+    A run is (where its opening mark starts, where it ends). A span opens
+    with a run and closes at the next run of the same length; a run nothing
+    closes is plain text. A backslash before a run makes its first backtick
+    text, which opens nothing. A closing run needs no such care, since a
+    backslash in a code span is itself text. The runs are paired in
+    one pass from the end, so a line of many unclosed runs costs no more
+    than one that has none (a regex with a backreference backtracks on it).
+    """
+    runs = []
+    for found in _BACKTICKS.finditer(text):
+        start = found.start()
+        slashes = 0
+        while start - slashes and text[start - slashes - 1] == "\\":
+            slashes += 1
+        runs.append((start, start + slashes % 2, found.end()))
+    closers: list[int | None] = [None] * len(runs)
+    last: dict[int, int] = {}
+    for i in range(len(runs) - 1, -1, -1):
+        start, opens_at, end = runs[i]
+        closers[i] = last.get(end - opens_at) if end > opens_at else None
+        last[end - start] = i
+    return [(opens_at, end) for _, opens_at, end in runs], closers
+
+
+def _without_code_spans(text: str) -> str:
+    """*text* with each inline code span replaced by a space."""
+    runs, closers = _code_span_closers(text)
+    pieces = []
+    shown_from = 0
+    i = 0
+    while i < len(runs):
+        close = closers[i]
+        if close is None:
+            i += 1
+            continue
+        pieces.append(text[shown_from : runs[i][0]])
+        pieces.append(" ")
+        shown_from = runs[close][1]
+        i = close + 1
+    pieces.append(text[shown_from:])
+    return "".join(pieces)
+
+
+def _next_span(
+    runs: list[tuple[int, int]], closers: list[int | None], i: int, pos: int
+) -> tuple[int, int | None]:
+    """The first run from *i* on, at or after *pos*, that opens a code span.
+
+    That is (its index, the index of the run that closes it), or, when no
+    run opens one, (the number of runs, None).
+    """
+    while i < len(runs) and (runs[i][0] < pos or closers[i] is None):
+        i += 1
+    return i, closers[i] if i < len(runs) else None
+
+
 def _without_comments(line: str, in_comment: bool) -> tuple[str, bool]:
     """*line* with its HTML comments left out, and whether one is still open.
 
     GitHub does not show a comment, and one left open hides the rest of the
-    text, as it does on the page.
+    text, as it does on the page. A ``<!--`` inside a code span is the
+    span's text, not a comment.
     """
-    shown = ""
-    while line:
+    runs, closers = _code_span_closers(line)
+    shown: list[str] = []
+    pos = i = 0
+    start = -1
+    while True:
         if in_comment:
-            end = line.find("-->")
+            end = line.find("-->", pos)
             if end < 0:
-                return shown, True
-            line, in_comment = line[end + 3 :], False
-        else:
-            start = line.find("<!--")
-            if start < 0:
-                return shown + line, False
-            shown, line, in_comment = shown + line[:start], line[start + 4 :], True
-    return shown, in_comment
+                return "".join(shown), True
+            pos, in_comment = end + 3, False
+        if start < pos:
+            # Found again only once passed: a line of many spans before one
+            # comment is still read in one pass.
+            start = line.find("<!--", pos)
+        if start < 0:
+            shown.append(line[pos:])
+            return "".join(shown), False
+        i, close = _next_span(runs, closers, i, pos)
+        if close is not None and runs[i][0] < start:
+            # The span opens first: the comment mark is inside it.
+            shown.append(line[pos : runs[close][1]])
+            pos, i = runs[close][1], close + 1
+            continue
+        shown.append(line[pos:start])
+        pos, in_comment = start + 4, True
+
+
+class _CodeBlocks:
+    """Follows the code blocks of a Markdown text as it is read line by line.
+
+    A block is fenced, or indented: an indented line after a blank one is
+    code, unless it is part of a list, where it is the item's text.
+    """
+
+    def __init__(self) -> None:
+        self.fence = ""
+        self.in_list = False
+        self.in_indented = False
+        self.after_blank = True
+
+    def is_code(self, line: str) -> bool:
+        """Whether *line*, which is not blank, is in a code block."""
+        if self.fence:
+            self._close_fence(line)
+            self.after_blank = False
+            return True
+        opening = _FENCE_OPEN.match(line)
+        if opening:
+            self.fence = opening.group(1)
+            self.after_blank = self.in_indented = False
+            return True
+        indented = _CODE_INDENT.match(line) is not None
+        self.in_indented = (
+            indented and not self.in_list and (self.in_indented or self.after_blank)
+        )
+        if not self.in_indented:
+            self._follow_list(line, indented)
+        self.after_blank = False
+        return self.in_indented
+
+    def _close_fence(self, line: str) -> None:
+        close = _FENCE_CLOSE.match(line)
+        if (
+            close
+            and close.group(1)[0] == self.fence[0]
+            and len(close.group(1)) >= len(self.fence)
+        ):
+            self.fence = ""
+
+    def _follow_list(self, line: str, indented: bool) -> None:
+        if _LIST_ITEM.match(line):
+            self.in_list = True
+        elif self.after_blank and not indented:
+            self.in_list = False
 
 
 def _visible_lines(text: str) -> list[str]:
     """The lines of *text* a reader sees as text: comments and code left out.
 
     A template keeps its instructions in an HTML comment, and an example in a
-    code block: a box shown there is not one the author ticked.
+    code block: a box shown there is not one the author ticked. A line of a
+    code block is kept as an empty one, so the lines on either side stay
+    apart.
     """
     lines = []
-    fence = ""
+    blocks = _CodeBlocks()
     in_comment = False
     for line in text.splitlines():
-        if fence:
-            close = _FENCE_CLOSE.match(line)
-            if (
-                close
-                and close.group(1)[0] == fence[0]
-                and len(close.group(1)) >= len(fence)
-            ):
-                fence = ""
-            continue
-        if not in_comment:
-            opening = _FENCE_OPEN.match(line)
-            if opening:
-                fence = opening.group(1)
-                continue
-        shown, in_comment = _without_comments(line, in_comment)
-        lines.append(shown)
+        if not line.strip() and not blocks.fence:
+            lines.append("" if in_comment else line)
+            blocks.after_blank = True
+        elif not in_comment and blocks.is_code(line):
+            lines.append("")
+        else:
+            blocks.after_blank = False
+            shown, in_comment = _without_comments(line, in_comment)
+            lines.append(shown)
     return lines
 
 
@@ -2266,6 +2397,74 @@ class AiDeclarationValidator(BaseValidator):
                     f"and tick the box that applies: {boxes_md}"
                 ),
             )
+        return ValidationResult.FAIL
+
+
+def _starts_block(line: str, before: str) -> bool:
+    """Whether *line* starts a block, rather than going on with *before*'s."""
+    if not line.strip() or _HEADING.match(before):
+        return True
+    if _QUOTE.match(line):
+        return not _QUOTE.match(before)
+    return _BLOCK_START.match(line) is not None
+
+
+def visible_text(text: str) -> str:
+    """*text* as a reader sees it: comments, code blocks and code spans out.
+
+    GitHub links ``#123`` in neither a code block nor a code span, and a
+    template's own example (``Fixes #123``) is often in one or in a comment.
+    """
+    shown = []
+    paragraph: list[str] = []
+    for line in [*_visible_lines(text), ""]:
+        if paragraph and _starts_block(line, paragraph[-1]):
+            # A code span may run over the lines of one paragraph.
+            shown.append(_without_code_spans("\n".join(paragraph)))
+            paragraph = []
+        paragraph.append(line)
+    return "\n".join(shown)
+
+
+#: What may stand right before a link in Markdown or prose.
+_LINK_OPENERS = "([<\"'"
+
+
+def _whole_link(text: str, found: re.Match[str]) -> str:
+    """The match, or, when it is the path of a link, the whole link.
+
+    The default pattern finds ``/issues/12`` in a link; the reader is shown
+    ``https://github.com/o/r/issues/12``.
+    """
+    if not found.group(0).startswith("/"):
+        return found.group(0)
+    start = found.start()
+    while (
+        start and not text[start - 1].isspace() and text[start - 1] not in _LINK_OPENERS
+    ):
+        start -= 1
+    return text[start : found.end()]
+
+
+class IssueReferenceValidator(BaseValidator):
+    """Judges whether a pull request description names an issue (CC502).
+
+    It reads only the text: ``#123`` passes whether or not issue 123 exists,
+    is open, or is a pull request. The rule's regex is
+    ``[pull_request] issue_reference_pattern``, or the default one.
+    """
+
+    def validate(self, context: ValidationContext) -> ValidationResult:
+        if self._should_skip_commit_validation(context):
+            return ValidationResult.SKIP
+
+        text = visible_text(self._get_commit_message(context))
+        found = re.search(self.rule.regex or "", text)
+        if found:
+            self._checked_value = _whole_link(text, found)
+            return ValidationResult.PASS
+        self._checked_value = "(none)"
+        self._print_failure(self._checked_value)
         return ValidationResult.FAIL
 
 
@@ -2408,6 +2607,7 @@ class ValidationEngine:
         "ai_signoff": AiAttributionValidator,
         "ai_author": AiAuthorValidator,
         "ai_declaration": AiDeclarationValidator,
+        "issue_reference": IssueReferenceValidator,
         "tag": TagValidator,
         "file_size": FilesValidator,
         "file_pattern": FilesValidator,
