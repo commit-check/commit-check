@@ -2131,36 +2131,112 @@ def _plain(text: str) -> str:
     return " ".join(_EMPHASIS.sub("", text).split()).casefold()
 
 
+#: A run of backticks, which opens or closes an inline code span.
+_BACKTICKS = re.compile(r"`+")
+#: A list item's marker: a bullet or a number, then a space or the line's end.
+_LIST_ITEM = re.compile(r" {0,3}(?:[-*+]|\d{1,9}[.)])(?:[ \t]|$)")
+#: A line indented as code: four spaces, or a tab within the first four.
+_CODE_INDENT = re.compile(r" {0,3}\t| {4}")
+#: A line that starts a block of its own: a list item, a heading or a quote.
+#: A code span does not reach across it.
+_BLOCK_START = re.compile(r" {0,3}(?:(?:[-*+]|\d{1,9}[.)]|#{1,6})(?:[ \t]|$)|>)")
+
+
+def _code_span_closers(text: str) -> tuple[list[tuple[int, int]], list[int | None]]:
+    """The runs of backticks in *text*, and the run that closes each one.
+
+    A run is (where its opening mark starts, where it ends). A span opens
+    with a run and closes at the next run of the same length; a run nothing
+    closes is plain text. A backslash before a run makes its first backtick
+    text, which opens nothing. A closing run needs no such care, since a
+    backslash in a code span is itself text. The runs are paired in
+    one pass from the end, so a line of many unclosed runs costs no more
+    than one that has none (a regex with a backreference backtracks on it).
+    """
+    runs = []
+    for found in _BACKTICKS.finditer(text):
+        start = found.start()
+        slashes = 0
+        while start - slashes and text[start - slashes - 1] == "\\":
+            slashes += 1
+        runs.append((start, start + slashes % 2, found.end()))
+    closers: list[int | None] = [None] * len(runs)
+    last: dict[int, int] = {}
+    for i in range(len(runs) - 1, -1, -1):
+        start, opens_at, end = runs[i]
+        closers[i] = last.get(end - opens_at) if end > opens_at else None
+        last[end - start] = i
+    return [(opens_at, end) for _, opens_at, end in runs], closers
+
+
+def _without_code_spans(text: str) -> str:
+    """*text* with each inline code span replaced by a space."""
+    runs, closers = _code_span_closers(text)
+    pieces = []
+    shown_from = 0
+    i = 0
+    while i < len(runs):
+        close = closers[i]
+        if close is None:
+            i += 1
+            continue
+        pieces.append(text[shown_from : runs[i][0]])
+        pieces.append(" ")
+        shown_from = runs[close][1]
+        i = close + 1
+    pieces.append(text[shown_from:])
+    return "".join(pieces)
+
+
 def _without_comments(line: str, in_comment: bool) -> tuple[str, bool]:
     """*line* with its HTML comments left out, and whether one is still open.
 
     GitHub does not show a comment, and one left open hides the rest of the
-    text, as it does on the page.
+    text, as it does on the page. A ``<!--`` inside a code span is the
+    span's text, not a comment.
     """
-    shown = ""
-    while line:
+    runs, closers = _code_span_closers(line)
+    shown: list[str] = []
+    pos = 0
+    i = 0
+    while True:
         if in_comment:
-            end = line.find("-->")
+            end = line.find("-->", pos)
             if end < 0:
-                return shown, True
-            line, in_comment = line[end + 3 :], False
-        else:
-            start = line.find("<!--")
-            if start < 0:
-                return shown + line, False
-            shown, line, in_comment = shown + line[:start], line[start + 4 :], True
-    return shown, in_comment
+                return "".join(shown), True
+            pos, in_comment = end + 3, False
+            continue
+        start = line.find("<!--", pos)
+        if start < 0:
+            shown.append(line[pos:])
+            return "".join(shown), False
+        while i < len(runs) and (runs[i][0] < pos or closers[i] is None):
+            i += 1
+        close = closers[i] if i < len(runs) and runs[i][0] < start else None
+        if close is not None:
+            # The span opens first: the comment mark is inside it.
+            shown.append(line[pos : runs[close][1]])
+            pos, i = runs[close][1], close + 1
+            continue
+        shown.append(line[pos:start])
+        pos, in_comment = start + 4, True
 
 
 def _visible_lines(text: str) -> list[str]:
     """The lines of *text* a reader sees as text: comments and code left out.
 
     A template keeps its instructions in an HTML comment, and an example in a
-    code block: a box shown there is not one the author ticked.
+    code block: a box shown there is not one the author ticked. A line of a
+    code block is kept as an empty one, so the lines on either side stay
+    apart. An indented line after a blank one is code, unless it is part of
+    a list, where it is the item's text.
     """
     lines = []
     fence = ""
     in_comment = False
+    in_list = False
+    in_indented_code = False
+    after_blank = True
     for line in text.splitlines():
         if fence:
             close = _FENCE_CLOSE.match(line)
@@ -2170,12 +2246,33 @@ def _visible_lines(text: str) -> list[str]:
                 and len(close.group(1)) >= len(fence)
             ):
                 fence = ""
+            lines.append("")
+            after_blank = False
+            continue
+        if not line.strip():
+            lines.append("" if in_comment else line)
+            after_blank = True
             continue
         if not in_comment:
             opening = _FENCE_OPEN.match(line)
             if opening:
                 fence = opening.group(1)
+                lines.append("")
+                after_blank = in_indented_code = False
                 continue
+            indented = _CODE_INDENT.match(line) is not None
+            in_indented_code = (
+                indented and not in_list and (in_indented_code or after_blank)
+            )
+            if in_indented_code:
+                lines.append("")
+                after_blank = False
+                continue
+            if _LIST_ITEM.match(line):
+                in_list = True
+            elif after_blank and not indented:
+                in_list = False
+        after_blank = False
         shown, in_comment = _without_comments(line, in_comment)
         lines.append(shown)
     return lines
@@ -2269,49 +2366,21 @@ class AiDeclarationValidator(BaseValidator):
         return ValidationResult.FAIL
 
 
-#: A run of backticks, which opens or closes an inline code span.
-_BACKTICKS = re.compile(r"`+")
-
-
-def _without_code_spans(line: str) -> str:
-    """*line* with each inline code span replaced by a space.
-
-    A span opens with a run of backticks and closes at the next run of the
-    same length; a run that nothing closes is plain text. The runs are
-    paired in one pass, so a line of many unclosed runs costs no more than
-    one that has none (a regex with a backreference backtracks on it).
-    """
-    runs = [(m.start(), m.end()) for m in _BACKTICKS.finditer(line)]
-    # For each run, the index of the next run of the same length, if any.
-    next_same: list[int | None] = [None] * len(runs)
-    last: dict[int, int] = {}
-    for i in range(len(runs) - 1, -1, -1):
-        length = runs[i][1] - runs[i][0]
-        next_same[i] = last.get(length)
-        last[length] = i
-    pieces = []
-    shown_from = 0
-    i = 0
-    while i < len(runs):
-        close = next_same[i]
-        if close is None:
-            i += 1
-            continue
-        pieces.append(line[shown_from : runs[i][0]])
-        pieces.append(" ")
-        shown_from = runs[close][1]
-        i = close + 1
-    pieces.append(line[shown_from:])
-    return "".join(pieces)
-
-
 def visible_text(text: str) -> str:
     """*text* as a reader sees it: comments, code blocks and code spans out.
 
     GitHub links ``#123`` in neither a code block nor a code span, and a
     template's own example (``Fixes #123``) is often in one or in a comment.
     """
-    return "\n".join(_without_code_spans(line) for line in _visible_lines(text))
+    shown = []
+    paragraph: list[str] = []
+    for line in [*_visible_lines(text), ""]:
+        if paragraph and (not line.strip() or _BLOCK_START.match(line)):
+            # A code span may run over the lines of one paragraph.
+            shown.append(_without_code_spans("\n".join(paragraph)))
+            paragraph = []
+        paragraph.append(line)
+    return "\n".join(shown)
 
 
 #: What may stand right before a link in Markdown or prose.

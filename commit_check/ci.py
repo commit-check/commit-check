@@ -26,7 +26,9 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
+from . import DEFAULT_ISSUE_REFERENCE_PATTERN
 from .config_merger import ConfigMerger
+from .engine import visible_text
 from .main import _VersionAction
 
 # Option name -> on by default. The names are the Action's input names.
@@ -226,18 +228,39 @@ def rebase_check_is_on() -> bool:
     return isinstance(branch, dict) and bool(branch.get("require_rebase_target"))
 
 
-def issue_reference_is_on() -> bool:
-    """Whether ``[pull_request] require_issue_reference`` is true.
+def issue_reference_pattern() -> str | None:
+    """What counts as an issue reference, when the config requires one.
 
-    The description is then checked even when the AI checks on it are off.
+    That is ``[pull_request] issue_reference_pattern``, or the default one,
+    when ``require_issue_reference`` is true; otherwise None. The
+    description is then checked even when the AI checks on it are off.
     """
     try:
         config = ConfigMerger.from_all_sources(argparse.Namespace())
     except (OSError, ValueError):
         # commit-check says what is wrong with the configuration when it runs.
-        return False
+        return None
     section = config.get("pull_request")
-    return isinstance(section, dict) and section.get("require_issue_reference") is True
+    if (
+        not isinstance(section, dict)
+        or section.get("require_issue_reference") is not True
+    ):
+        return None
+    pattern = section.get("issue_reference_pattern")
+    return (
+        pattern
+        if isinstance(pattern, str) and pattern
+        else DEFAULT_ISSUE_REFERENCE_PATTERN
+    )
+
+
+def names_an_issue(pattern: str, description: str) -> bool:
+    """Whether *description* has an issue reference, as CC502 reads it."""
+    try:
+        return re.search(pattern, visible_text(description)) is not None
+    except re.error:
+        # commit-check reports the broken pattern when it runs.
+        return True
 
 
 def prepare_target(request: Request, env: Mapping[str, str]) -> None:
@@ -417,8 +440,9 @@ class Job:
             self.check_branch(request)
         if self.settings["pr-title"]:
             self.check_title(request)
-        if self.settings["pr-body-ai-attribution"] or issue_reference_is_on():
-            self.check_description(request)
+        pattern = issue_reference_pattern()
+        if self.settings["pr-body-ai-attribution"] or pattern:
+            self.check_description(request, pattern)
         flags = [f"--{name}" for name in COMMIT_CHECKS if self.settings[name]]
         if flags:
             self.check_commits(request, flags)
@@ -444,20 +468,29 @@ class Job:
             return
         self.check(heading, ["--pr-title"], text=title + "\n")
 
-    def check_description(self, request: Request) -> None:
+    def check_description(self, request: Request, pattern: str | None) -> None:
         heading = f"{request.noun.capitalize()} description"
         try:
             description = self.request_text(request, "description")
         except Stop as error:
             self.stop(heading, error)
             return
+        args = ["--pr-body"]
         if self.env.get("CI_MERGE_REQUEST_DESCRIPTION_IS_TRUNCATED") == "true":
             print(
                 f"Note: GitLab passed only the first {GITLAB_DESCRIPTION_LIMIT} "
                 "characters of the description, so only that part is checked.",
                 flush=True,
             )
-        args = ["--pr-body"]
+            if pattern and not names_an_issue(pattern, description):
+                # The reference may be in the part GitLab left out: failing
+                # would reject a description that has one.
+                print(
+                    "Note: no issue reference is in that part, so the issue "
+                    "reference rule (CC502) is not decided.",
+                    flush=True,
+                )
+                args = ["--ai-attribution-only"]
         if not self.settings["pr-body-ai-attribution"]:
             # Only the issue reference was asked for: the AI attribution
             # rules stay off for the description, as before.

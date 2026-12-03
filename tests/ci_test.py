@@ -447,6 +447,46 @@ class TestGitLab:
         assert ci.main(["--message=false", "--branch=false"]) == 0
         assert "Merge request description\n  passed" in capfd.readouterr().out
 
+    def test_a_cut_description_without_a_reference_leaves_cc502_open(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capfd: pytest.CaptureFixture[str],
+    ) -> None:
+        """GitLab passes only 2700 characters: the reference may be after them."""
+        work = gitlab_checkout(Upstream(tmp_path, GOOD), tmp_path, monkeypatch)
+        (work / "cchk.toml").write_text(
+            "[pull_request]\nrequire_issue_reference = true\n"
+        )
+        monkeypatch.setenv("CI_MERGE_REQUEST_DESCRIPTION", "Adds the form. " * 180)
+        monkeypatch.setenv("CI_MERGE_REQUEST_DESCRIPTION_IS_TRUNCATED", "true")
+
+        assert ci.main(["--message=false", "--branch=false"]) == 0
+        out = capfd.readouterr().out
+        assert "the issue reference rule (CC502) is not decided" in out
+        assert "CC502" not in out.replace("(CC502)", "")
+
+        monkeypatch.setenv("CI_MERGE_REQUEST_DESCRIPTION", "Closes #12. " + "x " * 1300)
+        assert ci.main(["--message=false", "--branch=false"]) == 0
+        assert "not decided" not in capfd.readouterr().out
+
+    def test_a_broken_pattern_is_left_to_the_check(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capfd: pytest.CaptureFixture[str],
+    ) -> None:
+        work = gitlab_checkout(Upstream(tmp_path, GOOD), tmp_path, monkeypatch)
+        (work / "cchk.toml").write_text(
+            "[pull_request]\nrequire_issue_reference = true\n"
+            'issue_reference_pattern = "(["\n'
+        )
+        monkeypatch.setenv("CI_MERGE_REQUEST_DESCRIPTION", "Adds the form.")
+        monkeypatch.setenv("CI_MERGE_REQUEST_DESCRIPTION_IS_TRUNCATED", "true")
+
+        assert ci.main(["--message=false", "--branch=false"]) == 2
+        assert "not decided" not in capfd.readouterr().out
+
     def test_no_description_check_without_a_reason(
         self,
         tmp_path: Path,

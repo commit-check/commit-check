@@ -5366,6 +5366,35 @@ class TestIssueReferenceValidator:
         """Each of these took seconds to minutes with a backtracking regex."""
         assert _reference(line)[0] == ValidationResult.FAIL
 
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "Fixes \\`#123\\`.",
+            "Use `<!--` literally. Fixes #12",
+            "- Step one\n\n    Fixes #123",
+            "Adds the form.\n    Fixes #123",
+            "- `x\n- Fixes #5 `y`",
+            "`a\\`b` #4",
+            "<!-- a ` --> Fixes `x` #3",
+            "a ` b <!-- c --> Fixes #7",
+        ],
+    )
+    def test_text_as_markdown_shows_it_counts(self, text):
+        """An escaped backtick, a comment mark in code, list text: all shown."""
+        assert _reference(text)[0] == ValidationResult.PASS
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "Use `Fixes\n#123` as an example.",
+            "Example:\n\n    Fixes #123\n\nAdds the form.",
+            "- Step\n\nText.\n\n    Fixes #123",
+        ],
+    )
+    def test_code_as_markdown_shows_it_does_not_count(self, text):
+        """A code span over two lines, an indented code block."""
+        assert _reference(text)[0] == ValidationResult.FAIL
+
     def test_an_ignored_author_is_skipped(self, mocker):
         """A Dependabot pull request names no issue; ignore_authors lets it by."""
         mocker.patch.object(
