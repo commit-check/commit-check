@@ -77,12 +77,18 @@ class StdinReader:
         return bool(ready)
 
     @classmethod
-    def read_piped_input(cls) -> str | None:
-        """Read commit message content if piped, with proper error handling."""
+    def read_piped_input(cls, *, strip: bool = True) -> str | None:
+        """Read commit message content if piped, with proper error handling.
+
+        With *strip* false the text comes as piped: a pull request
+        description whose first line is indented code keeps its indent.
+        """
         try:
             if not sys.stdin.isatty() and cls._has_pending_data(timeout=0.1):
                 data = sys.stdin.read()
-                return data.strip() if data else None
+                if not data:
+                    return None
+                return data.strip() if strip else data
         except OSError:
             return None
         return None
@@ -744,7 +750,7 @@ def _resolve_commit_message_source(
     if args.commit_msg_file:
         return None, args.commit_msg_file
 
-    stdin_content = stdin_reader.read_piped_input()
+    stdin_content = stdin_reader.read_piped_input(strip=not args.pr_body)
     if args.ai_attribution_only or args.pr_title or args.pr_body:
         # The text under test is what was piped, a pull request description
         # or title say. None of it is empty text: falling back to HEAD would
