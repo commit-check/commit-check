@@ -518,23 +518,19 @@ class TestGitLab:
         assert ci.main(["--message=false", "--branch=false"]) == 2
         assert "Merge request description\n" in capfd.readouterr().out
 
-    def test_the_length_and_sections_alone_check_the_description(
+    def test_the_length_alone_checks_the_description(
         self,
         tmp_path: Path,
         monkeypatch: pytest.MonkeyPatch,
         capfd: pytest.CaptureFixture[str],
     ) -> None:
         work = gitlab_checkout(Upstream(tmp_path, GOOD), tmp_path, monkeypatch)
-        (work / "cchk.toml").write_text(
-            "[pull_request]\ndescription_min_length = 20\n"
-            'required_sections = ["Summary"]\n'
-        )
+        (work / "cchk.toml").write_text("[pull_request]\ndescription_min_length = 20\n")
         monkeypatch.setenv("CI_MERGE_REQUEST_DESCRIPTION", "## Summary\n<!-- what -->")
 
         assert ci.main(["--message=false", "--branch=false"]) == 1
         out = capfd.readouterr().out
         assert "CC503" in out
-        assert "CC504" in out
 
         monkeypatch.setenv(
             "CI_MERGE_REQUEST_DESCRIPTION",
@@ -549,11 +545,11 @@ class TestGitLab:
         monkeypatch: pytest.MonkeyPatch,
         capfd: pytest.CaptureFixture[str],
     ) -> None:
-        """A section or a reference may be in the part GitLab left out."""
+        """A reference or more words may be in the part GitLab left out."""
         work = gitlab_checkout(Upstream(tmp_path, GOOD), tmp_path, monkeypatch)
         (work / "cchk.toml").write_text(
             "[pull_request]\nrequire_issue_reference = true\n"
-            'description_min_length = 20\nrequired_sections = ["Testing"]\n'
+            "description_min_length = 5000\n"
         )
         monkeypatch.setenv(
             "CI_MERGE_REQUEST_DESCRIPTION", "## Summary\n" + "Adds the form. " * 180
@@ -562,7 +558,7 @@ class TestGitLab:
 
         assert ci.main(["--message=false", "--branch=false"]) == 0
         out = capfd.readouterr().out
-        assert "does not meet CC502, CC504, and the rest" in out
+        assert "does not meet CC502, CC503, and the rest" in out
         assert "they are not decided" in out
 
     def test_no_description_check_without_a_reason(

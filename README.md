@@ -90,7 +90,6 @@ The same `cchk.toml` drives all of them:
 | AI declaration — the pull request description ticks one of the template's boxes | `--pr-body` `--ai-attribution-only` | CC501 |
 | Issue reference — the pull request description names the issue it is for | `--pr-body` | CC502 |
 | Description length — the pull request description says enough in the author's own words | `--pr-body` | CC503 |
-| Required sections — the pull request description fills in the template's sections | `--pr-body` | CC504 |
 | Pull or merge request title — the message rules a one-line title can meet | `--pr-title` | CC001–CC010, CC013–CC016 |
 
 Every rule, with examples: [commit-check.com/rules](https://commit-check.com/rules/)
@@ -163,7 +162,6 @@ Priority: CLI > env > TOML > default. Booleans accept `true/false`, `yes/no`,
 | `pull_request.require_issue_reference` | `false` | — | — | A description checked with `--pr-body` must name an issue (CC502): `#123`, `GH-123`, `owner/repo#123`, or a link to an issue on GitHub, GitLab or Bitbucket Cloud, or to a Jira ticket. References in HTML comments and code do not count. Add bots such as Dependabot to `commit.ignore_authors` |
 | `pull_request.issue_reference_pattern` | `""` (the forms above) | — | — | A regex that replaces what counts as naming an issue (CC502), e.g. `"\\bPROJ-\\d+\\b"` for the Jira keys of one project |
 | `pull_request.description_min_length` | `0` (off) | — | — | A description checked with `--pr-body` must have at least this many characters of the author's own words (CC503). HTML comments, headings, task-list lines, rules (`---`) and empty bullets do not count, so an untouched template fails |
-| `pull_request.required_sections` | `[]` (off) | — | — | Headings, e.g. `["Summary", "How was this tested"]`, whose sections a description checked with `--pr-body` must have and fill in (CC504). "N/A" counts as filled; a comment, a rule, an empty bullet or an unticked box does not, nor does a deleted section |
 
 Output and appearance are per-run flags, not configuration: `--format json`,
 `--no-banner`, `--compact`, `--dry-run`, `--rev`, `--config`. Color follows
@@ -232,8 +230,8 @@ commit-check --ai-attribution-only --format json < pr-description.md
 ```
 
 `--pr-body` runs every rule a description can meet: the AI rules above and,
-when `[pull_request]` turns them on, the issue reference (CC502), the length
-(CC503) and the required sections (CC504).
+when `[pull_request]` turns them on, the issue reference (CC502) and the
+length (CC503).
 
 Validate a commit message with the Python API, without a subprocess:
 

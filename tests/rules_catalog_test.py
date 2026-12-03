@@ -161,7 +161,7 @@ class TestCheckGroups:
         assert "ignore_authors" not in BRANCH_CHECKS
 
     def test_pull_request_rules_run_on_descriptions_only(self):
-        """CC501 to CC504 read a description, which a commit message is not."""
+        """CC501 to CC503 read a description, which a commit message is not."""
         checks = {entry.check for entry in PULL_REQUEST_RULES}
         assert checks <= PR_BODY_CHECKS
         assert checks.isdisjoint(MESSAGE_CHECKS)
@@ -172,7 +172,6 @@ class TestCheckGroups:
         assert PR_BODY_CHECKS - AI_TEXT_CHECKS == {
             "issue_reference",
             "description_min_length",
-            "required_sections",
         }
 
     def test_files_checks_are_every_files_rule(self):

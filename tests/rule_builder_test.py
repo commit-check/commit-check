@@ -1358,7 +1358,7 @@ class TestAiDeclarationRule:
 
 
 class TestDescriptionRules:
-    """CC503 and CC504 are built from [pull_request]."""
+    """CC503 is built from [pull_request] description_min_length."""
 
     @staticmethod
     def _rules(section, check):
@@ -1386,38 +1386,6 @@ class TestDescriptionRules:
         with pytest.raises(ConfigError, match="must be a whole number") as exc:
             self._rules({"description_min_length": value}, "description_min_length")
         assert exc.value.setting == "[pull_request] description_min_length"
-
-    @pytest.mark.parametrize("section", [{}, {"required_sections": []}])
-    def test_the_sections_are_off_by_default_and_when_empty(self, section):
-        assert self._rules(section, "required_sections") == []
-
-    def test_the_sections_rule_lists_them(self):
-        (rule,) = self._rules(
-            {"required_sections": ["Summary", "  How was  this tested ", "summary"]},
-            "required_sections",
-        )
-        assert rule.rule_id == "CC504"
-        assert rule.allowed == ["Summary", "How was this tested"]
-        assert rule.suggest == (
-            "Fill in each of these sections: Summary, How was this tested"
-        )
-
-    def test_one_section_may_be_a_string(self):
-        (rule,) = self._rules({"required_sections": "Summary"}, "required_sections")
-        assert rule.allowed == ["Summary"]
-
-    @pytest.mark.parametrize(
-        "value, message",
-        [
-            (5, "must be a list of the sections' headings"),
-            (["Summary", 5], "must be a list of the sections' headings"),
-            (["Summary", " "], "cannot hold an empty text: each entry is the heading"),
-        ],
-    )
-    def test_bad_sections_are_a_config_error(self, value, message):
-        with pytest.raises(ConfigError, match=message) as exc:
-            self._rules({"required_sections": value}, "required_sections")
-        assert exc.value.setting == "[pull_request] required_sections"
 
 
 class TestIssueReferenceRule:

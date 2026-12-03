@@ -463,7 +463,6 @@ class TestUnknownSettings:
             "require_issue_reference": True,
             "issue_reference_pattern": r"PROJ-\d+",
             "description_min_length": 80,
-            "required_sections": ["Summary"],
         }
         assert unknown_setting_warnings({"pull_request": section}) == []
 
