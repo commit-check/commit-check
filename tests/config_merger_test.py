@@ -453,8 +453,8 @@ class TestUnknownSettings:
         assert unknown_setting_warnings({"pull_request": "squash"}) == []
 
     def test_the_pull_request_keys_something_reads_are_known(self):
-        """The CLI reads ai_declaration_checkboxes and the issue reference keys;
-        the App the other three."""
+        """The CLI reads ai_declaration_checkboxes and the description rules'
+        keys; the App the other three."""
         section = {
             "check": "squash",
             "ai_label": "ai",
@@ -462,6 +462,8 @@ class TestUnknownSettings:
             "ai_declaration_checkboxes": ["No AI tools were used"],
             "require_issue_reference": True,
             "issue_reference_pattern": r"PROJ-\d+",
+            "description_min_length": 80,
+            "required_sections": ["Summary"],
         }
         assert unknown_setting_warnings({"pull_request": section}) == []
 

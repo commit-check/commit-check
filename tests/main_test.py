@@ -310,6 +310,16 @@ class TestStdinReader:
 
     @pytest.mark.real_stdin_gate
     @pytest.mark.skipif(sys.platform == "win32", reason="select() needs POSIX")
+    def test_piped_content_can_be_read_as_given(self, monkeypatch):
+        read_fd, write_fd = os.pipe()
+        os.write(write_fd, b"    indented\n")
+        os.close(write_fd)
+        with os.fdopen(read_fd, "r") as fake_stdin:
+            monkeypatch.setattr(sys, "stdin", fake_stdin)
+            assert StdinReader.read_piped_input(strip=False) == "    indented\n"
+
+    @pytest.mark.real_stdin_gate
+    @pytest.mark.skipif(sys.platform == "win32", reason="select() needs POSIX")
     def test_dev_null_stdin_reads_as_nothing_promptly(self, monkeypatch):
         """`< /dev/null` is immediate EOF: readable, empty, no hang."""
         with open(os.devnull, "r") as fake_stdin:
@@ -2527,6 +2537,26 @@ class TestPrBody:
         assert rc == 1
         assert [c["rule_id"] for c in data["checks"] if c["status"] == "fail"] == [
             "CC502"
+        ]
+
+    def test_a_first_line_indented_as_code_keeps_its_indent(
+        self, mocker, capsys, monkeypatch, pinned_author, tmp_path
+    ):
+        """Piped text is not stripped, so the indent still makes it code."""
+        config = tmp_path / "cchk.toml"
+        config.write_text("[pull_request]\ndescription_min_length = 1\n")
+        rc, data = self._run_json(
+            mocker,
+            capsys,
+            monkeypatch,
+            "    # explanation\n",
+            "--pr-body",
+            "--config",
+            str(config),
+        )
+        assert rc == 0
+        assert [(c["rule_id"], c["status"]) for c in data["checks"]] == [
+            ("CC503", "pass")
         ]
 
     @pytest.mark.parametrize("piped", ["", "\n"])

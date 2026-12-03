@@ -77,12 +77,18 @@ class StdinReader:
         return bool(ready)
 
     @classmethod
-    def read_piped_input(cls) -> str | None:
-        """Read commit message content if piped, with proper error handling."""
+    def read_piped_input(cls, *, strip: bool = True) -> str | None:
+        """Read commit message content if piped, with proper error handling.
+
+        With *strip* false the text comes as piped: a pull request
+        description whose first line is indented code keeps its indent.
+        """
         try:
             if not sys.stdin.isatty() and cls._has_pending_data(timeout=0.1):
                 data = sys.stdin.read()
-                return data.strip() if data else None
+                if not data:
+                    return None
+                return data.strip() if strip else data
         except OSError:
             return None
         return None
@@ -277,8 +283,9 @@ def _get_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="check a pull or merge request description piped on stdin against "
         "every rule a description can meet: its AI attribution (CC013 to "
-        "CC016), its AI declaration (CC501) and its issue reference (CC502), "
-        "each when the config turns it on; implies --message",
+        "CC016), its AI declaration (CC501), its issue reference (CC502), its "
+        "length (CC503) and its sections (CC504), each when the config turns "
+        "it on; implies --message",
     )
     # The name it shipped with in 2.20.1, kept so existing scripts still work.
     check_group.add_argument(
@@ -743,7 +750,7 @@ def _resolve_commit_message_source(
     if args.commit_msg_file:
         return None, args.commit_msg_file
 
-    stdin_content = stdin_reader.read_piped_input()
+    stdin_content = stdin_reader.read_piped_input(strip=not args.pr_body)
     if args.ai_attribution_only or args.pr_title or args.pr_body:
         # The text under test is what was piped, a pull request description
         # or title say. None of it is empty text: falling back to HEAD would

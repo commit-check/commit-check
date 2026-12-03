@@ -361,6 +361,22 @@ PULL_REQUEST_RULES = [
         error="The pull request description does not reference an issue",
         suggest='Name the issue this change is for, e.g. "Fixes #123"',
     ),
+    # Built only when [pull_request] description_min_length is above 0.
+    RuleCatalogEntry(
+        rule_id="CC503",
+        check="description_min_length",
+        regex=None,
+        error="The pull request description is shorter than {min_len} characters",
+        suggest="Say what the change does and why",
+    ),
+    # Built only when [pull_request] required_sections names sections.
+    RuleCatalogEntry(
+        rule_id="CC504",
+        check="required_sections",
+        regex=None,
+        error="The pull request description leaves a required section empty",
+        suggest="Fill in each of these sections: {sections}",
+    ),
 ]
 
 # Tag rules

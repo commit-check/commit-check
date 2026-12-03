@@ -2288,23 +2288,28 @@ class _CodeBlocks:
             self.in_list = False
 
 
-def _visible_lines(text: str) -> list[str]:
+def _visible_lines(text: str, *, with_code: bool = False) -> list[str]:
     """The lines of *text* a reader sees as text: comments and code left out.
 
     A template keeps its instructions in an HTML comment, and an example in a
     code block: a box shown there is not one the author ticked. A line of a
     code block is kept as an empty one, so the lines on either side stay
-    apart.
+    apart. *with_code* keeps the code itself, all but a fence's own lines:
+    code the author pasted is something they wrote.
     """
     lines = []
     blocks = _CodeBlocks()
     in_comment = False
     for line in text.splitlines():
+        fence = blocks.fence
         if not line.strip() and not blocks.fence:
             lines.append("" if in_comment else line)
             blocks.after_blank = True
         elif not in_comment and blocks.is_code(line):
-            lines.append("")
+            # A line that opens or closes a fence changes it; any other line,
+            # ``` inside a ~~~ block too, is code.
+            delimiter = blocks.fence != fence
+            lines.append(line if with_code and not delimiter else "")
         else:
             blocks.after_blank = False
             shown, in_comment = _without_comments(line, in_comment)
@@ -2336,6 +2341,10 @@ def declaration_boxes(text: str, options: list[str]) -> list[tuple[str, bool, st
                 boxes.append((option, match.group(1) != " ", line.strip()))
                 break
     return boxes
+
+
+#: The value a failure shows when the text has nothing of what it looks for.
+_NONE = "(none)"
 
 
 def _quoted(options: list[str], conjunction: str = "or") -> str:
@@ -2390,13 +2399,240 @@ class AiDeclarationValidator(BaseValidator):
         else:
             boxes_md = ", ".join(f'"- [ ] {option}"' for option in options)
             self._print_failure(
-                "(none)",
+                _NONE,
                 error="The pull request description has no AI declaration",
                 suggest=(
                     "Add the AI declaration from the pull request template "
                     f"and tick the box that applies: {boxes_md}"
                 ),
             )
+        return ValidationResult.FAIL
+
+
+#: The start of an ATX heading: its run of ``#``, then a space or the end.
+_HEADING_LINE = re.compile(r" {0,3}(#{1,6})(?:[ \t]|$)")
+
+
+def _heading(line: str) -> tuple[int, str] | None:
+    """A heading's level and text, without the optional closing ``#`` run.
+
+    Taken apart by hand: a regex with a lazy text and a closing run to find
+    after it took seconds on a heading padded with spaces.
+    """
+    start = _HEADING_LINE.match(line)
+    if not start:
+        return None
+    text = line[start.end() :].strip()
+    without_hashes = text.rstrip("#")
+    if not without_hashes or without_hashes[-1] in " \t":
+        text = without_hashes.strip()
+    return len(start.group(1)), text
+
+
+#: The underline of a heading: a row of ``=`` (level 1) or ``-`` (level 2).
+_SETEXT_UNDERLINE = re.compile(r" {0,3}(=+|-+)[ \t]*$")
+#: A task-list item, ticked or not, whatever follows its box. It may be
+#: nested under another item; an indented code block is told apart first.
+_TASK_ITEM = re.compile(r"[ \t]*(?:[-*+]|\d{1,9}[.)])[ \t]+\[([ xX])\](?:[ \t]|$)")
+
+
+def _lines_and_code(text: str) -> list[tuple[str, bool]]:
+    """Each line a reader sees, and whether it is code.
+
+    Code is kept for what it says, but a heading or a box in it is not one.
+    A heading underlined with ``===`` or ``---`` is given as ``#`` or ``##``
+    and its underline as an empty line, so one test finds both kinds.
+    """
+    lines = [
+        (full, not plain and bool(full.strip()))
+        for plain, full in zip(
+            _visible_lines(text), _visible_lines(text, with_code=True), strict=True
+        )
+    ]
+    for i in range(1, len(lines)):
+        underline = None if lines[i][1] else _SETEXT_UNDERLINE.match(lines[i][0])
+        start = _paragraph_start(lines, i) if underline else i
+        if underline and start < i:
+            marks = "#" if underline.group(1)[0] == "=" else "##"
+            title = " ".join(line.strip() for line, _code in lines[start:i])
+            lines[start : i + 1] = [(f"{marks} {title}", False)] + [("", False)] * (
+                i - start
+            )
+    return lines
+
+
+def _is_thematic_break(line: str) -> bool:
+    """Whether *line* is a rule such as ``---`` or ``* * *``: it ends a paragraph."""
+    marks = line.replace(" ", "").replace("\t", "")
+    return (
+        len(line) - len(line.lstrip(" ")) < 4
+        and len(marks) >= 3
+        and marks == marks[0] * len(marks)
+        and marks[0] in "-*_"
+    )
+
+
+def _paragraph_start(lines: list[tuple[str, bool]], end: int) -> int:
+    """Where the paragraph that ends before line *end* starts, or *end*.
+
+    A heading's underline makes the whole paragraph above it the heading.
+    """
+    start = end
+    while start > 0:
+        line, code = lines[start - 1]
+        if (
+            code
+            or not line.strip()
+            or _HEADING_LINE.match(line)
+            or _BLOCK_START.match(line)
+            or _is_thematic_break(line)
+        ):
+            break
+        start -= 1
+    return start
+
+
+def _is_layout(line: str) -> bool:
+    """Whether *line* only lays out a template: a rule or an empty bullet.
+
+    A template puts ``---`` between its sections and ``- `` where a list
+    goes; neither is something the author wrote.
+    """
+    marker = line.strip()
+    empty_bullet = marker in ("-", "*", "+") or (
+        marker[-1:] in (".", ")")
+        and marker[:-1].isascii()
+        and marker[:-1].isdigit()
+        and len(marker) <= 10
+    )
+    return empty_bullet or _is_thematic_break(line)
+
+
+def own_words(text: str) -> str:
+    """What the author of a pull request description wrote themselves.
+
+    A template's instructions (HTML comments), its headings, its task list,
+    its rules and its empty bullets are left out, so an untouched template
+    comes to nothing. Code
+    counts: the author pasted it. Runs of white space count as one space.
+    """
+    kept = [
+        line
+        for line, code in _lines_and_code(text)
+        if code
+        or not (_HEADING_LINE.match(line) or _TASK_ITEM.match(line) or _is_layout(line))
+    ]
+    return " ".join(" ".join(kept).split())
+
+
+def _section_name(text: str) -> str:
+    """A heading's or a required section's text, as the two are compared."""
+    return _plain(text).rstrip(":").rstrip()
+
+
+def _fills_a_section(line: str, code: bool) -> bool:
+    """Whether *line* is content: not blank, layout, or a box nobody ticked."""
+    if not line.strip():
+        return False
+    if code:
+        return True
+    if _is_layout(line):
+        return False
+    task = _TASK_ITEM.match(line)
+    return not task or task.group(1) != " "
+
+
+def filled_sections(text: str) -> dict[str, bool]:
+    """Each heading of *text*, by name, and whether its section has content.
+
+    A section runs to the next heading of its level or a higher one. Its
+    content is any line but a subheading, a blank one, a rule, an empty
+    bullet, or a box nobody ticked: an empty template section has only those. When a name heads
+    two sections, it is filled if either is.
+    """
+    sections: dict[str, bool] = {}
+    open_sections: list[tuple[int, str]] = []
+    for line, code in _lines_and_code(text):
+        heading = None if code else _heading(line)
+        if heading:
+            level, title = heading
+            open_sections = [s for s in open_sections if s[0] < level]
+            open_sections.append((level, _section_name(title)))
+            sections.setdefault(open_sections[-1][1], False)
+        elif _fills_a_section(line, code):
+            for _level, name in open_sections:
+                sections[name] = True
+    return sections
+
+
+def _raw_description(validator: BaseValidator, context: ValidationContext) -> str:
+    """The description as given: a first line indented as code stays code."""
+    if context.stdin_text is not None:
+        return context.stdin_text
+    return validator._get_commit_message(context)
+
+
+class DescriptionLengthValidator(BaseValidator):
+    """Judges whether a pull request description says enough (CC503).
+
+    It counts the author's own words (see :func:`own_words`), so a template
+    left as it came, or one word under it, fails.
+    """
+
+    def validate(self, context: ValidationContext) -> ValidationResult:
+        if self._should_skip_commit_validation(context):
+            return ValidationResult.SKIP
+
+        words = own_words(_raw_description(self, context))
+        minimum = int(self.rule.value or 0)
+        self._checked_value = words or _NONE
+        if len(words) >= minimum:
+            return ValidationResult.PASS
+        self._print_failure(
+            self._checked_value,
+            error=(
+                "The pull request description is too short: "
+                f"{len(words)} of at least {minimum} characters"
+            ),
+        )
+        return ValidationResult.FAIL
+
+
+class RequiredSectionsValidator(BaseValidator):
+    """Judges whether a pull request description fills its sections (CC504).
+
+    Each section named in ``[pull_request] required_sections`` must be
+    there, under a heading of any level, with something written in it.
+    "N/A" counts: it is an answer. A section deleted is not one filled.
+    """
+
+    def validate(self, context: ValidationContext) -> ValidationResult:
+        if self._should_skip_commit_validation(context):
+            return ValidationResult.SKIP
+
+        required = self.rule.allowed or []
+        sections = filled_sections(_raw_description(self, context))
+        missing = [name for name in required if _section_name(name) not in sections]
+        empty = [
+            name
+            for name in required
+            if _section_name(name) in sections and not sections[_section_name(name)]
+        ]
+        if not missing and not empty:
+            return ValidationResult.PASS
+
+        problems = []
+        if missing:
+            noun = "section" if len(missing) == 1 else "sections"
+            problems.append(f"has no {_quoted(missing, 'or')} {noun}")
+        if empty:
+            noun = "section" if len(empty) == 1 else "sections"
+            problems.append(f"leaves the {_quoted(empty, 'and')} {noun} empty")
+        self._checked_value = ", ".join(missing + empty)
+        self._print_failure(
+            self._checked_value,
+            error="The pull request description " + " and ".join(problems),
+        )
         return ValidationResult.FAIL
 
 
@@ -2463,7 +2699,7 @@ class IssueReferenceValidator(BaseValidator):
         if found:
             self._checked_value = _whole_link(text, found)
             return ValidationResult.PASS
-        self._checked_value = "(none)"
+        self._checked_value = _NONE
         self._print_failure(self._checked_value)
         return ValidationResult.FAIL
 
@@ -2608,6 +2844,8 @@ class ValidationEngine:
         "ai_author": AiAuthorValidator,
         "ai_declaration": AiDeclarationValidator,
         "issue_reference": IssueReferenceValidator,
+        "description_min_length": DescriptionLengthValidator,
+        "required_sections": RequiredSectionsValidator,
         "tag": TagValidator,
         "file_size": FilesValidator,
         "file_pattern": FilesValidator,
