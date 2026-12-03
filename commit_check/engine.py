@@ -175,7 +175,7 @@ class ValidationContext:
     # commits the remote lacks, so a ref pushed alongside it -- a tag that
     # ``git push --follow-tags`` sends after a branch -- is not in the line.
     push_from_pre_commit: bool = False
-    # Set by --ai-attribution-only and --pr-title: the text is not a commit
+    # Set by --ai-attribution-only, --pr-body and --pr-title: the text is not a commit
     # message (a pull request description or title), so advice must not tell
     # the reader to re-commit.
     not_a_commit: bool = False
@@ -2269,6 +2269,42 @@ class AiDeclarationValidator(BaseValidator):
         return ValidationResult.FAIL
 
 
+#: An inline code span: a run of backticks, the code, the same run again.
+_CODE_SPAN = re.compile(r"(`+)(?!`).*?(?<!`)\1(?!`)")
+
+
+def visible_text(text: str) -> str:
+    """*text* as a reader sees it: comments, code blocks and code spans out.
+
+    GitHub links ``#123`` in neither a code block nor a code span, and a
+    template's own example (``Fixes #123``) is often in one or in a comment.
+    """
+    return "\n".join(_CODE_SPAN.sub(" ", line) for line in _visible_lines(text))
+
+
+class IssueReferenceValidator(BaseValidator):
+    """Judges whether a pull request description names an issue (CC502).
+
+    It reads only the text: ``#123`` passes whether or not issue 123 exists,
+    is open, or is a pull request. The rule's regex is
+    ``[pull_request] issue_reference_pattern``, or the default one.
+    """
+
+    def validate(self, context: ValidationContext) -> ValidationResult:
+        if self._should_skip_commit_validation(context):
+            return ValidationResult.SKIP
+
+        found = re.search(
+            self.rule.regex or "", visible_text(self._get_commit_message(context))
+        )
+        if found:
+            self._checked_value = found.group(0)
+            return ValidationResult.PASS
+        self._checked_value = "(none)"
+        self._print_failure(self._checked_value)
+        return ValidationResult.FAIL
+
+
 #: Checks whose value is the commit message, or its subject line.
 _MESSAGE_CHECKS = frozenset(
     {
@@ -2408,6 +2444,7 @@ class ValidationEngine:
         "ai_signoff": AiAttributionValidator,
         "ai_author": AiAuthorValidator,
         "ai_declaration": AiDeclarationValidator,
+        "issue_reference": IssueReferenceValidator,
         "tag": TagValidator,
         "file_size": FilesValidator,
         "file_pattern": FilesValidator,

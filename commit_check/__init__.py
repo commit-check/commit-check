@@ -174,6 +174,21 @@ DEFAULT_AI_DISCLOSURE_TRAILERS = ["Assisted-by", "Generated-by"]
 # A regex the disclosure's value must match; empty accepts any non-empty value.
 DEFAULT_AI_DISCLOSURE_PATTERN = ""
 
+# Pull request rules
+#: What counts as naming an issue in a pull request description when
+#: ``[pull_request] issue_reference_pattern`` is not set (CC502): ``#123``,
+#: ``GH-123``, ``owner/repo#123`` (or a GitLab ``group/sub/project#123``),
+#: and a link to an issue on GitHub, GitLab or Bitbucket Cloud, or to a Jira
+#: ticket. A bare Jira key is left out: ``[A-Z]+-\d+`` also matches
+#: ``UTF-8``, ``SHA-256`` and ``ISO-8601``.
+DEFAULT_ISSUE_REFERENCE_PATTERN = (
+    r"(?<![\w/&#])#\d+\b"
+    r"|\b[Gg][Hh]-\d+\b"
+    r"|(?<![\w/.-])[\w.-]+(?:/[\w.-]+)+#\d+\b"
+    r"|https?://\S+?/(?:issues|work_items)/\d+"
+    r"|https?://\S+?/browse/[A-Z][A-Z0-9_]*-\d+"
+)
+
 
 if TYPE_CHECKING:
     __version__: str

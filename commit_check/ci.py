@@ -226,6 +226,20 @@ def rebase_check_is_on() -> bool:
     return isinstance(branch, dict) and bool(branch.get("require_rebase_target"))
 
 
+def issue_reference_is_on() -> bool:
+    """Whether ``[pull_request] require_issue_reference`` is true.
+
+    The description is then checked even when the AI checks on it are off.
+    """
+    try:
+        config = ConfigMerger.from_all_sources(argparse.Namespace())
+    except (OSError, ValueError):
+        # commit-check says what is wrong with the configuration when it runs.
+        return False
+    section = config.get("pull_request")
+    return isinstance(section, dict) and section.get("require_issue_reference") is True
+
+
 def prepare_target(request: Request, env: Mapping[str, str]) -> None:
     """Make ``origin/<target>`` exist, which the rebase check (CC202) reads.
 
@@ -403,7 +417,7 @@ class Job:
             self.check_branch(request)
         if self.settings["pr-title"]:
             self.check_title(request)
-        if self.settings["pr-body-ai-attribution"]:
+        if self.settings["pr-body-ai-attribution"] or issue_reference_is_on():
             self.check_description(request)
         flags = [f"--{name}" for name in COMMIT_CHECKS if self.settings[name]]
         if flags:
@@ -443,7 +457,12 @@ class Job:
                 "characters of the description, so only that part is checked.",
                 flush=True,
             )
-        self.check(heading, ["--ai-attribution-only"], text=description + "\n")
+        args = ["--pr-body"]
+        if not self.settings["pr-body-ai-attribution"]:
+            # Only the issue reference was asked for: the AI attribution
+            # rules stay off for the description, as before.
+            args += ["--ai-attribution", "ignore"]
+        self.check(heading, args, text=description + "\n")
 
     def check_commits(self, request: Request, flags: list[str]) -> None:
         """Run the per-commit checks on every commit the request adds."""

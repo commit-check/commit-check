@@ -414,6 +414,51 @@ class TestGitLab:
         assert "CC013" in out
         assert "2 of 2 failed." in out
 
+    def test_the_issue_reference_alone_checks_the_description(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capfd: pytest.CaptureFixture[str],
+    ) -> None:
+        """require_issue_reference turns the description check on by itself.
+
+        The AI rules stay off for it: the project asked for an issue
+        reference, not for its commit AI policy to apply to the description.
+        """
+        work = gitlab_checkout(Upstream(tmp_path, GOOD), tmp_path, monkeypatch)
+        (work / "cchk.toml").write_text(
+            '[commit]\nai_attribution = "forbid"\n\n'
+            "[pull_request]\nrequire_issue_reference = true\n"
+        )
+        monkeypatch.setenv(
+            "CI_MERGE_REQUEST_DESCRIPTION",
+            "Adds the form.\n\nCo-authored-by: Claude <noreply@anthropic.com>",
+        )
+
+        code = ci.main(["--message=false", "--branch=false"])
+
+        out = capfd.readouterr().out
+        assert code == 1
+        assert "Merge request description\n" in out
+        assert "CC502" in out
+        assert "CC013" not in out
+
+        monkeypatch.setenv("CI_MERGE_REQUEST_DESCRIPTION", "Adds the form. Closes #12")
+        assert ci.main(["--message=false", "--branch=false"]) == 0
+        assert "Merge request description\n  passed" in capfd.readouterr().out
+
+    def test_no_description_check_without_a_reason(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capfd: pytest.CaptureFixture[str],
+    ) -> None:
+        gitlab_checkout(Upstream(tmp_path, GOOD), tmp_path, monkeypatch)
+        monkeypatch.setenv("CI_MERGE_REQUEST_DESCRIPTION", "Adds the form.")
+
+        assert ci.main(["--message=false", "--branch=false"]) == 0
+        assert "description" not in capfd.readouterr().out
+
     @pytest.mark.parametrize(
         "title",
         [

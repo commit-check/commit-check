@@ -23,6 +23,7 @@ from commit_check.engine import (
     CommitTypeValidator,
     FilesValidator,
     ForcePushValidator,
+    IssueReferenceValidator,
     MergeBaseValidator,
     SignoffValidator,
     SubjectCapitalizationValidator,
@@ -5254,6 +5255,120 @@ class TestAiDeclarationValidator:
             config={"commit": {"ignore_authors": ["dependabot[bot]"]}},
         )
         assert validator.validate(context) == ValidationResult.SKIP
+
+
+def _reference(text, pattern=None):
+    section = {"require_issue_reference": True}
+    if pattern:
+        section["issue_reference_pattern"] = pattern
+    rule = next(
+        r
+        for r in RuleBuilder({"pull_request": section}).build_all_rules()
+        if r.check == "issue_reference"
+    )
+    validator = IssueReferenceValidator(rule)
+    validator._suppress_output = True
+    result = validator.validate(ValidationContext(stdin_text=text))
+    return result, validator
+
+
+class TestIssueReferenceValidator:
+    """CC502: a pull request description names an issue."""
+
+    @pytest.mark.parametrize(
+        "text, found",
+        [
+            ("Fixes #123", "#123"),
+            ("(#7) tidy up", "#7"),
+            ("Part of GH-42.", "GH-42"),
+            ("Closes octo-org/octo-repo#9", "octo-org/octo-repo#9"),
+            ("See group/sub.group/project#15", "group/sub.group/project#15"),
+            (
+                "https://github.com/commit-check/commit-check/issues/733",
+                "https://github.com/commit-check/commit-check/issues/733",
+            ),
+            (
+                "Closes https://gitlab.com/g/p/-/issues/4",
+                "https://gitlab.com/g/p/-/issues/4",
+            ),
+            (
+                "https://gitlab.com/g/p/-/work_items/5",
+                "https://gitlab.com/g/p/-/work_items/5",
+            ),
+            (
+                "https://bitbucket.org/ws/repo/issues/12/login-fails",
+                "https://bitbucket.org/ws/repo/issues/12",
+            ),
+            (
+                "https://acme.atlassian.net/browse/PROJ-88",
+                "https://acme.atlassian.net/browse/PROJ-88",
+            ),
+        ],
+    )
+    def test_a_reference_passes(self, text, found):
+        result, validator = _reference(f"Adds the login form.\n\n{text}\n")
+        assert result == ValidationResult.PASS
+        assert validator._checked_value == found
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "",
+            "Adds the login form.",
+            # Look like a key or a number, but name no issue.
+            "Reads UTF-8 and checks SHA-256, see ISO-8601.",
+            "Escapes &#123; in the output.",
+            "Jumps to https://example.com/#12 and docs/#3.",
+            "Opened as https://github.com/o/r/pull/12.",
+            # A template's own example is not the author's reference.
+            "<!-- Write Fixes #123 to close an issue -->\nAdds the form.",
+            "Use `Fixes #123` to close an issue.",
+            "```\nFixes #123\n```\nAdds the form.",
+        ],
+    )
+    def test_no_reference_fails(self, text):
+        result, validator = _reference(text)
+        assert result == ValidationResult.FAIL
+        assert validator._last_failure["error"] == (
+            "The pull request description does not reference an issue"
+        )
+        assert validator._last_failure["suggest"] == (
+            'Name the issue this change is for, e.g. "Fixes #123"'
+        )
+
+    def test_a_reference_after_a_closed_comment_counts(self):
+        result, _ = _reference("<!-- describe the change -->\nFixes #5")
+        assert result == ValidationResult.PASS
+
+    def test_an_ignored_author_is_skipped(self, mocker):
+        """A Dependabot pull request names no issue; ignore_authors lets it by."""
+        mocker.patch.object(
+            IssueReferenceValidator,
+            "_resolve_current_author",
+            return_value="dependabot[bot]",
+        )
+        rule = next(
+            r
+            for r in RuleBuilder(
+                {"pull_request": {"require_issue_reference": True}}
+            ).build_all_rules()
+            if r.check == "issue_reference"
+        )
+        context = ValidationContext(
+            stdin_text="Bumps the go group.",
+            config={"commit": {"ignore_authors": ["dependabot[bot]"]}},
+        )
+        assert IssueReferenceValidator(rule).validate(context) == ValidationResult.SKIP
+
+    def test_its_own_pattern_replaces_the_default(self):
+        """A Jira project names the key itself; #123 then does not count."""
+        pattern = r"\b(?:PROJ|OPS)-\d+\b"
+        assert _reference("PROJ-12: add the form", pattern)[0] == ValidationResult.PASS
+        result, validator = _reference("Fixes #123", pattern)
+        assert result == ValidationResult.FAIL
+        assert validator._last_failure["suggest"] == (
+            "Name the issue this change is for, in a form that matches " + pattern
+        )
 
 
 class TestBodyLineLength:

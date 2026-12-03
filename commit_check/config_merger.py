@@ -129,12 +129,20 @@ _UNCHECKED_KEYS = frozenset({"warn", "jira"})
 #: Keys read from a table besides its defaults. In ``[commit]``,
 #: ``require_verified`` is read only by the GitHub App, which has GitHub's
 #: verdict on a commit's signature. ``[pull_request]`` has no defaults: the
-#: rule builder reads ``ai_declaration_checkboxes`` and the GitHub App the
-#: other three, so any other key in it is read by nothing.
+#: rule builder reads ``ai_declaration_checkboxes``, ``require_issue_reference``
+#: and ``issue_reference_pattern``, and the GitHub App the other three, so any
+#: other key in it is read by nothing.
 _OTHER_SETTINGS: dict[str, frozenset[str]] = {
     "commit": frozenset({"require_verified"}),
     "pull_request": frozenset(
-        {"check", "ai_label", "body_ai_attribution", "ai_declaration_checkboxes"}
+        {
+            "check",
+            "ai_label",
+            "body_ai_attribution",
+            "ai_declaration_checkboxes",
+            "require_issue_reference",
+            "issue_reference_pattern",
+        }
     ),
 }
 
