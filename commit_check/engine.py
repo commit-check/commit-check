@@ -2188,6 +2188,19 @@ def _without_code_spans(text: str) -> str:
     return "".join(pieces)
 
 
+def _next_span(
+    runs: list[tuple[int, int]], closers: list[int | None], i: int, pos: int
+) -> tuple[int, int | None]:
+    """The first run from *i* on, at or after *pos*, that opens a code span.
+
+    That is (its index, the index of the run that closes it), or, when no
+    run opens one, (the number of runs, None).
+    """
+    while i < len(runs) and (runs[i][0] < pos or closers[i] is None):
+        i += 1
+    return i, closers[i] if i < len(runs) else None
+
+
 def _without_comments(line: str, in_comment: bool) -> tuple[str, bool]:
     """*line* with its HTML comments left out, and whether one is still open.
 
@@ -2197,23 +2210,19 @@ def _without_comments(line: str, in_comment: bool) -> tuple[str, bool]:
     """
     runs, closers = _code_span_closers(line)
     shown: list[str] = []
-    pos = 0
-    i = 0
+    pos = i = 0
     while True:
         if in_comment:
             end = line.find("-->", pos)
             if end < 0:
                 return "".join(shown), True
             pos, in_comment = end + 3, False
-            continue
         start = line.find("<!--", pos)
         if start < 0:
             shown.append(line[pos:])
             return "".join(shown), False
-        while i < len(runs) and (runs[i][0] < pos or closers[i] is None):
-            i += 1
-        close = closers[i] if i < len(runs) and runs[i][0] < start else None
-        if close is not None:
+        i, close = _next_span(runs, closers, i, pos)
+        if close is not None and runs[i][0] < start:
             # The span opens first: the comment mark is inside it.
             shown.append(line[pos : runs[close][1]])
             pos, i = runs[close][1], close + 1
@@ -2222,59 +2231,76 @@ def _without_comments(line: str, in_comment: bool) -> tuple[str, bool]:
         pos, in_comment = start + 4, True
 
 
+class _CodeBlocks:
+    """Follows the code blocks of a Markdown text as it is read line by line.
+
+    A block is fenced, or indented: an indented line after a blank one is
+    code, unless it is part of a list, where it is the item's text.
+    """
+
+    def __init__(self) -> None:
+        self.fence = ""
+        self.in_list = False
+        self.in_indented = False
+        self.after_blank = True
+
+    def is_code(self, line: str) -> bool:
+        """Whether *line*, which is not blank, is in a code block."""
+        if self.fence:
+            self._close_fence(line)
+            self.after_blank = False
+            return True
+        opening = _FENCE_OPEN.match(line)
+        if opening:
+            self.fence = opening.group(1)
+            self.after_blank = self.in_indented = False
+            return True
+        indented = _CODE_INDENT.match(line) is not None
+        self.in_indented = (
+            indented and not self.in_list and (self.in_indented or self.after_blank)
+        )
+        if not self.in_indented:
+            self._follow_list(line, indented)
+        self.after_blank = False
+        return self.in_indented
+
+    def _close_fence(self, line: str) -> None:
+        close = _FENCE_CLOSE.match(line)
+        if (
+            close
+            and close.group(1)[0] == self.fence[0]
+            and len(close.group(1)) >= len(self.fence)
+        ):
+            self.fence = ""
+
+    def _follow_list(self, line: str, indented: bool) -> None:
+        if _LIST_ITEM.match(line):
+            self.in_list = True
+        elif self.after_blank and not indented:
+            self.in_list = False
+
+
 def _visible_lines(text: str) -> list[str]:
     """The lines of *text* a reader sees as text: comments and code left out.
 
     A template keeps its instructions in an HTML comment, and an example in a
     code block: a box shown there is not one the author ticked. A line of a
     code block is kept as an empty one, so the lines on either side stay
-    apart. An indented line after a blank one is code, unless it is part of
-    a list, where it is the item's text.
+    apart.
     """
     lines = []
-    fence = ""
+    blocks = _CodeBlocks()
     in_comment = False
-    in_list = False
-    in_indented_code = False
-    after_blank = True
     for line in text.splitlines():
-        if fence:
-            close = _FENCE_CLOSE.match(line)
-            if (
-                close
-                and close.group(1)[0] == fence[0]
-                and len(close.group(1)) >= len(fence)
-            ):
-                fence = ""
-            lines.append("")
-            after_blank = False
-            continue
-        if not line.strip():
+        if not line.strip() and not blocks.fence:
             lines.append("" if in_comment else line)
-            after_blank = True
-            continue
-        if not in_comment:
-            opening = _FENCE_OPEN.match(line)
-            if opening:
-                fence = opening.group(1)
-                lines.append("")
-                after_blank = in_indented_code = False
-                continue
-            indented = _CODE_INDENT.match(line) is not None
-            in_indented_code = (
-                indented and not in_list and (in_indented_code or after_blank)
-            )
-            if in_indented_code:
-                lines.append("")
-                after_blank = False
-                continue
-            if _LIST_ITEM.match(line):
-                in_list = True
-            elif after_blank and not indented:
-                in_list = False
-        after_blank = False
-        shown, in_comment = _without_comments(line, in_comment)
-        lines.append(shown)
+            blocks.after_blank = True
+        elif not in_comment and blocks.is_code(line):
+            lines.append("")
+        else:
+            blocks.after_blank = False
+            shown, in_comment = _without_comments(line, in_comment)
+            lines.append(shown)
     return lines
 
 
