@@ -2269,8 +2269,40 @@ class AiDeclarationValidator(BaseValidator):
         return ValidationResult.FAIL
 
 
-#: An inline code span: a run of backticks, the code, the same run again.
-_CODE_SPAN = re.compile(r"(`+)(?!`).*?(?<!`)\1(?!`)")
+#: A run of backticks, which opens or closes an inline code span.
+_BACKTICKS = re.compile(r"`+")
+
+
+def _without_code_spans(line: str) -> str:
+    """*line* with each inline code span replaced by a space.
+
+    A span opens with a run of backticks and closes at the next run of the
+    same length; a run that nothing closes is plain text. The runs are
+    paired in one pass, so a line of many unclosed runs costs no more than
+    one that has none (a regex with a backreference backtracks on it).
+    """
+    runs = [(m.start(), m.end()) for m in _BACKTICKS.finditer(line)]
+    # For each run, the index of the next run of the same length, if any.
+    next_same: list[int | None] = [None] * len(runs)
+    last: dict[int, int] = {}
+    for i in range(len(runs) - 1, -1, -1):
+        length = runs[i][1] - runs[i][0]
+        next_same[i] = last.get(length)
+        last[length] = i
+    pieces = []
+    shown_from = 0
+    i = 0
+    while i < len(runs):
+        close = next_same[i]
+        if close is None:
+            i += 1
+            continue
+        pieces.append(line[shown_from : runs[i][0]])
+        pieces.append(" ")
+        shown_from = runs[close][1]
+        i = close + 1
+    pieces.append(line[shown_from:])
+    return "".join(pieces)
 
 
 def visible_text(text: str) -> str:
@@ -2279,7 +2311,27 @@ def visible_text(text: str) -> str:
     GitHub links ``#123`` in neither a code block nor a code span, and a
     template's own example (``Fixes #123``) is often in one or in a comment.
     """
-    return "\n".join(_CODE_SPAN.sub(" ", line) for line in _visible_lines(text))
+    return "\n".join(_without_code_spans(line) for line in _visible_lines(text))
+
+
+#: What may stand right before a link in Markdown or prose.
+_LINK_OPENERS = "([<\"'"
+
+
+def _whole_link(text: str, found: re.Match[str]) -> str:
+    """The match, or, when it is the path of a link, the whole link.
+
+    The default pattern finds ``/issues/12`` in a link; the reader is shown
+    ``https://github.com/o/r/issues/12``.
+    """
+    if not found.group(0).startswith("/"):
+        return found.group(0)
+    start = found.start()
+    while (
+        start and not text[start - 1].isspace() and text[start - 1] not in _LINK_OPENERS
+    ):
+        start -= 1
+    return text[start : found.end()]
 
 
 class IssueReferenceValidator(BaseValidator):
@@ -2294,11 +2346,10 @@ class IssueReferenceValidator(BaseValidator):
         if self._should_skip_commit_validation(context):
             return ValidationResult.SKIP
 
-        found = re.search(
-            self.rule.regex or "", visible_text(self._get_commit_message(context))
-        )
+        text = visible_text(self._get_commit_message(context))
+        found = re.search(self.rule.regex or "", text)
         if found:
-            self._checked_value = found.group(0)
+            self._checked_value = _whole_link(text, found)
             return ValidationResult.PASS
         self._checked_value = "(none)"
         self._print_failure(self._checked_value)

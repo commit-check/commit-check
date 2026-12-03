@@ -185,8 +185,10 @@ DEFAULT_ISSUE_REFERENCE_PATTERN = (
     r"(?<![\w/&#])#\d+\b"
     r"|\b[Gg][Hh]-\d+\b"
     r"|(?<![\w/.-])[\w.-]+(?:/[\w.-]+)+#\d+\b"
-    r"|https?://\S+?/(?:issues|work_items)/\d+"
-    r"|https?://\S+?/browse/[A-Z][A-Z0-9_]*-\d+"
+    # The path of a link: its start is not needed to tell, and matching from
+    # "https://" would rescan the rest of a long line from every scheme.
+    r"|/(?:issues|work_items)/\d+\b"
+    r"|/browse/[A-Z][A-Z0-9_]*-\d+\b"
 )
 
 

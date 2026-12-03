@@ -39,6 +39,7 @@ from commit_check.engine import (
     is_merge_subject,
     is_revert_subject,
     long_body_lines,
+    visible_text,
 )
 from commit_check.rule_builder import RuleBuilder, ValidationRule
 from commit_check.rules_catalog import RULES_BY_CHECK
@@ -5339,6 +5340,31 @@ class TestIssueReferenceValidator:
     def test_a_reference_after_a_closed_comment_counts(self):
         result, _ = _reference("<!-- describe the change -->\nFixes #5")
         assert result == ValidationResult.PASS
+
+    @pytest.mark.parametrize(
+        "line, shown",
+        [
+            ("Use `Fixes #123` here", "Use   here"),
+            ("a ``x`y`` b", "a   b"),
+            ("`` a ` b", "`` a ` b"),
+            ("`a` and `b`", "  and  "),
+            ("x `` y ``` z ``", "x  "),
+        ],
+    )
+    def test_code_spans_pair_runs_of_the_same_length(self, line, shown):
+        assert visible_text(line) == shown
+
+    @pytest.mark.parametrize(
+        "line",
+        [
+            "x".join("`" * i for i in range(1, 600)),
+            "https://x" * 8000,
+            "https://a/browse/" * 4000,
+        ],
+    )
+    def test_a_long_line_is_read_in_one_pass(self, line):
+        """Each of these took seconds to minutes with a backtracking regex."""
+        assert _reference(line)[0] == ValidationResult.FAIL
 
     def test_an_ignored_author_is_skipped(self, mocker):
         """A Dependabot pull request names no issue; ignore_authors lets it by."""
