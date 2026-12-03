@@ -26,7 +26,6 @@ from commit_check.engine import (
     ForcePushValidator,
     IssueReferenceValidator,
     MergeBaseValidator,
-    RequiredSectionsValidator,
     SignoffValidator,
     SubjectCapitalizationValidator,
     SubjectImperativeValidator,
@@ -37,7 +36,6 @@ from commit_check.engine import (
     ValidationEngine,
     ValidationResult,
     declaration_boxes,
-    filled_sections,
     is_autosquash_subject,
     is_merge_subject,
     is_revert_subject,
@@ -5433,17 +5431,14 @@ class TestIssueReferenceValidator:
         )
 
 
-def _description(text, **section):
+def _length_rule(**section):
     rules = RuleBuilder({"pull_request": section}).build_all_rules()
-    (rule,) = [
-        r for r in rules if r.check in {"description_min_length", "required_sections"}
-    ]
-    validator_class = (
-        DescriptionLengthValidator
-        if rule.check == "description_min_length"
-        else RequiredSectionsValidator
-    )
-    validator = validator_class(rule)
+    (rule,) = [r for r in rules if r.check == "description_min_length"]
+    return rule
+
+
+def _description(text, **section):
+    validator = DescriptionLengthValidator(_length_rule(**section))
     validator._suppress_output = True
     result = validator.validate(ValidationContext(stdin_text=text))
     return result, validator
@@ -5502,17 +5497,11 @@ class TestDescriptionLength:
         path = tmp_path / "description.md"
         # Read as a commit message file, whose "#" lines are comments.
         path.write_text("Summary\n=======\nAdds the form.\n")
-        (rule,) = [
-            r
-            for r in RuleBuilder(
-                {"pull_request": {"required_sections": ["Summary"]}}
-            ).build_all_rules()
-            if r.check == "required_sections"
-        ]
-        validator = RequiredSectionsValidator(rule)
+        validator = DescriptionLengthValidator(_length_rule(description_min_length=14))
         validator._suppress_output = True
         context = ValidationContext(commit_file=str(path))
         assert validator.validate(context) == ValidationResult.PASS
+        assert validator._checked_value == "Adds the form."
 
     def test_an_empty_description_fails(self):
         result, validator = _description("", description_min_length=1)
@@ -5520,179 +5509,64 @@ class TestDescriptionLength:
         assert validator._last_failure["error"].endswith("0 of at least 1 characters")
 
 
-SECTIONS = ["Summary", "How was this tested"]
-
-
-class TestRequiredSections:
-    """CC504: each section in [pull_request] required_sections is there and filled."""
-
-    def test_an_untouched_template_leaves_them_empty(self):
-        result, validator = _description(TEMPLATE, required_sections=SECTIONS)
-        assert result == ValidationResult.FAIL
-        assert validator._last_failure["error"] == (
-            "The pull request description leaves the "
-            '"Summary" and "How was this tested" sections empty'
-        )
-
-    def test_filled_sections_pass_and_n_a_is_an_answer(self):
-        text = TEMPLATE.replace(
-            "<!-- What does this change, and why? -->", "Adds the login form."
-        ).replace("<!-- Commands you ran, or N/A -->", "N/A")
-        assert _description(text, required_sections=SECTIONS)[0] == (
-            ValidationResult.PASS
-        )
-
-    def test_a_deleted_section_is_missing(self):
-        result, validator = _description(
-            "## Summary\nAdds the form.", required_sections=SECTIONS
-        )
-        assert result == ValidationResult.FAIL
-        assert validator._last_failure["error"] == (
-            'The pull request description has no "How was this tested" section'
-        )
-
-    def test_missing_and_empty_are_both_named(self):
-        result, validator = _description(
-            "## Summary\n", required_sections=["Summary", "Testing", "Risks"]
-        )
-        assert result == ValidationResult.FAIL
-        assert validator._last_failure["error"] == (
-            'The pull request description has no "Testing" or "Risks" sections '
-            'and leaves the "Summary" section empty'
-        )
-
-    def test_headings_match_at_any_level_case_and_emphasis_aside(self):
-        text = "### **summary**:\nAdds the form.\n# How Was This Tested #\nBy hand."
-        assert _description(text, required_sections=SECTIONS)[0] == (
-            ValidationResult.PASS
-        )
-
-    def test_a_subsection_fills_the_section_it_is_in(self):
-        """Content under "### Unit" is the "Testing" section's too."""
-        assert filled_sections("## Testing\n### Unit\nRan pytest.") == {
-            "testing": True,
-            "unit": True,
-        }
-
-    def test_a_subheading_alone_does_not_fill_it(self):
-        assert filled_sections("## Testing\n### Unit\n\n## Notes\nx") == {
-            "testing": False,
-            "unit": False,
-            "notes": True,
-        }
-
-    def test_a_ticked_box_fills_a_section_and_an_unticked_one_does_not(self):
-        assert filled_sections("## Checklist\n- [ ] Tests") == {"checklist": False}
-        assert filled_sections("## Checklist\n- [x] Tests") == {"checklist": True}
+class TestOwnWords:
+    """What CC503 counts: the author's words, not the template's layout."""
 
     def test_a_nested_box_is_a_box(self):
-        text = "## Checklist\n- [ ] Parent\n    - [ ] Child"
-        assert filled_sections(text) == {"checklist": False}
-        assert own_words(text) == ""
-        assert filled_sections(text.replace("- [ ] Child", "- [x] Child")) == {
-            "checklist": True
-        }
+        assert own_words("## Checklist\n- [ ] Parent\n    - [ ] Child") == ""
 
     def test_a_box_in_an_indented_code_block_is_code(self):
-        text = "## Example\n\n    - [ ] pasted"
-        assert filled_sections(text) == {"example": True}
-        assert own_words(text) == "- [ ] pasted"
+        assert own_words("## Example\n\n    - [ ] pasted") == "- [ ] pasted"
 
     def test_a_heading_in_code_or_a_comment_is_not_one(self):
         text = "```\n## Summary\n- [ ] x\n```\n<!-- ## Testing -->"
-        assert filled_sections(text) == {}
         assert own_words(text) == "## Summary - [ ] x"
-        assert filled_sections("## Usage\n```\n## not a heading\n```") == {
-            "usage": True
-        }
 
-    @pytest.mark.parametrize(
-        "validator_class, section",
-        [
-            (DescriptionLengthValidator, {"description_min_length": 80}),
-            (RequiredSectionsValidator, {"required_sections": ["Summary"]}),
-        ],
-    )
-    def test_an_ignored_author_is_skipped(self, mocker, validator_class, section):
+    def test_an_ignored_author_is_skipped(self, mocker):
         """Dependabot fills no template; ignore_authors lets it by."""
         mocker.patch.object(
-            validator_class, "_resolve_current_author", return_value="dependabot[bot]"
+            DescriptionLengthValidator,
+            "_resolve_current_author",
+            return_value="dependabot[bot]",
         )
-        (rule,) = [
-            r
-            for r in RuleBuilder({"pull_request": section}).build_all_rules()
-            if r.check in section
-        ]
         context = ValidationContext(
             stdin_text="Bumps the go group.",
             config={"commit": {"ignore_authors": ["dependabot[bot]"]}},
         )
-        assert validator_class(rule).validate(context) == ValidationResult.SKIP
-
-    @pytest.mark.parametrize(
-        "heading, name",
-        [
-            ("## Summary ##", "summary"),
-            ("### Testing ###   ", "testing"),
-            ("## C# notes", "c# notes"),
-            ("## Summary#", "summary#"),
-            ("# #", ""),
-        ],
-    )
-    def test_a_closing_run_of_hashes_is_not_part_of_the_name(self, heading, name):
-        assert filled_sections(heading) == {name: False}
-
-    def test_a_heading_padded_with_spaces_is_read_in_one_pass(self):
-        """A backtracking heading regex took seconds on this."""
-        assert filled_sections("## a" + " " * 50_000 + "b\nx") == {"a b": True}
+        validator = DescriptionLengthValidator(_length_rule(description_min_length=80))
+        assert validator.validate(context) == ValidationResult.SKIP
 
     def test_an_underlined_heading_is_one(self):
         text = "Summary\n=======\nAdds the form.\n\nTesting\n---\n"
-        assert filled_sections(text) == {"summary": True, "testing": False}
         assert own_words(text) == "Adds the form."
 
     def test_an_underlined_heading_may_take_two_lines(self):
-        text = "How was this\ntested\n---\nN/A"
-        assert filled_sections(text) == {"how was this tested": True}
-        assert own_words(text) == "N/A"
+        assert own_words("How was this\ntested\n---\nN/A") == "N/A"
 
     def test_a_fence_of_the_other_kind_is_code(self):
         """``` inside a ~~~ block is code, not the block's end."""
-        text = "## Example\n~~~~\n```example\n~~~~"
-        assert filled_sections(text) == {"example": True}
-        assert own_words(text) == "```example"
+        assert own_words("## Example\n~~~~\n```example\n~~~~") == "```example"
 
     @pytest.mark.parametrize("rule", ["----", "***", "_ _ _"])
     def test_an_underlined_heading_starts_after_a_rule(self, rule):
-        text = f"{rule}\nSummary\n---\nN/A"
-        assert filled_sections(text) == {"summary": True}
-        assert own_words(text) == "N/A"
+        assert own_words(f"{rule}\nSummary\n---\nN/A") == "N/A"
 
-    def test_a_rule_between_sections_fills_neither(self):
+    @pytest.mark.parametrize("rule", ["---", "***", "___", "- - -"])
+    def test_a_rule_between_sections_is_no_word(self, rule):
         """Templates put ``---`` between their sections."""
-        for rule in ("---", "***", "___", "- - -"):
-            text = f"## Summary\n<!-- What and why -->\n\n{rule}\n\n## Testing\n"
-            assert filled_sections(text) == {"summary": False, "testing": False}
-            assert own_words(text) == ""
+        text = f"## Summary\n<!-- What and why -->\n\n{rule}\n\n## Testing\n"
+        assert own_words(text) == ""
 
     @pytest.mark.parametrize("bullet", ["-", "- ", "*", "+ ", "1.", "2)"])
-    def test_an_empty_bullet_fills_nothing(self, bullet):
+    def test_an_empty_bullet_is_no_word(self, bullet):
         text = f"## Changes\n{bullet}\n{bullet}\n\n## Testing\nRan the suite."
-        assert filled_sections(text) == {"changes": False, "testing": True}
         assert own_words(text) == "Ran the suite."
-        assert filled_sections("## Changes\n- Adds the form.") == {"changes": True}
 
     def test_a_rule_in_code_is_code(self):
-        assert filled_sections("## Example\n```\n---\n```") == {"example": True}
+        assert own_words("## Example\n```\n---\n```") == "---"
 
     def test_a_rule_under_a_list_item_or_a_blank_line_is_no_heading(self):
-        assert filled_sections("- item\n---\n\n---\nx") == {}
-
-    def test_a_section_named_twice_is_filled_if_either_is(self):
-        assert filled_sections("## Notes\n\n## Notes\nx") == {"notes": True}
-
-    def test_an_empty_heading_has_no_name(self):
-        assert filled_sections("##\nx") == {"": True}
+        assert own_words("- item\n---\n\n---\nx") == "- item x"
 
 
 class TestBodyLineLength:

@@ -369,14 +369,6 @@ PULL_REQUEST_RULES = [
         error="The pull request description is shorter than {min_len} characters",
         suggest="Say what the change does and why",
     ),
-    # Built only when [pull_request] required_sections names sections.
-    RuleCatalogEntry(
-        rule_id="CC504",
-        check="required_sections",
-        regex=None,
-        error="The pull request description leaves a required section empty",
-        suggest="Fill in each of these sections: {sections}",
-    ),
 ]
 
 # Tag rules

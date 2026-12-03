@@ -231,9 +231,7 @@ def rebase_check_is_on() -> bool:
 
 #: The description rules that turn the description check on by themselves.
 #: CC501 waits for ``pr-body-ai-attribution``, as it did before them.
-DESCRIPTION_CHECKS = frozenset(
-    {"issue_reference", "description_min_length", "required_sections"}
-)
+DESCRIPTION_CHECKS = frozenset({"issue_reference", "description_min_length"})
 
 
 def description_rules() -> list[ValidationRule] | None:
