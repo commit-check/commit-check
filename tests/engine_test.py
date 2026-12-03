@@ -5489,6 +5489,31 @@ class TestDescriptionLength:
     def test_white_space_counts_once(self):
         assert own_words("a   b\n\n\nc\t d") == "a b c d"
 
+    def test_a_first_line_indented_as_code_stays_code(self):
+        """The description is read as given, not stripped first."""
+        assert _description("    # explanation", description_min_length=1)[0] == (
+            ValidationResult.PASS
+        )
+        assert _description("# explanation", description_min_length=1)[0] == (
+            ValidationResult.FAIL
+        )
+
+    def test_a_description_in_a_file_is_read(self, tmp_path):
+        path = tmp_path / "description.md"
+        # Read as a commit message file, whose "#" lines are comments.
+        path.write_text("Summary\n=======\nAdds the form.\n")
+        (rule,) = [
+            r
+            for r in RuleBuilder(
+                {"pull_request": {"required_sections": ["Summary"]}}
+            ).build_all_rules()
+            if r.check == "required_sections"
+        ]
+        validator = RequiredSectionsValidator(rule)
+        validator._suppress_output = True
+        context = ValidationContext(commit_file=str(path))
+        assert validator.validate(context) == ValidationResult.PASS
+
     def test_an_empty_description_fails(self):
         result, validator = _description("", description_min_length=1)
         assert result == ValidationResult.FAIL

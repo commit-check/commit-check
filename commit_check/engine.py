@@ -2565,6 +2565,13 @@ def filled_sections(text: str) -> dict[str, bool]:
     return sections
 
 
+def _raw_description(validator: BaseValidator, context: ValidationContext) -> str:
+    """The description as given: a first line indented as code stays code."""
+    if context.stdin_text is not None:
+        return context.stdin_text
+    return validator._get_commit_message(context)
+
+
 class DescriptionLengthValidator(BaseValidator):
     """Judges whether a pull request description says enough (CC503).
 
@@ -2576,7 +2583,7 @@ class DescriptionLengthValidator(BaseValidator):
         if self._should_skip_commit_validation(context):
             return ValidationResult.SKIP
 
-        words = own_words(self._get_commit_message(context))
+        words = own_words(_raw_description(self, context))
         minimum = int(self.rule.value or 0)
         self._checked_value = words or _NONE
         if len(words) >= minimum:
@@ -2604,7 +2611,7 @@ class RequiredSectionsValidator(BaseValidator):
             return ValidationResult.SKIP
 
         required = self.rule.allowed or []
-        sections = filled_sections(self._get_commit_message(context))
+        sections = filled_sections(_raw_description(self, context))
         missing = [name for name in required if _section_name(name) not in sections]
         empty = [
             name
