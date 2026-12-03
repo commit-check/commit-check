@@ -531,7 +531,8 @@ def _get_parser() -> argparse.ArgumentParser:
         default=None,
         metavar="LIST",
         help="comma-separated trailers that disclose AI assistance under "
-        "--ai-attribution=disclose (default: Assisted-by,Generated-by)",
+        "--ai-attribution=disclose or require (default: "
+        "Assisted-by,Generated-by)",
     )
 
     commit_group.add_argument(
