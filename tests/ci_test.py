@@ -451,6 +451,27 @@ class TestGitLab:
         assert ci.main(["--message=false", "--branch=false"]) == 0
         assert "Merge request description\n  passed" in capfd.readouterr().out
 
+    def test_the_ai_declaration_waits_for_the_ai_switch(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capfd: pytest.CaptureFixture[str],
+    ) -> None:
+        """CC501 runs only with pr-body-ai-attribution, as it did before CC502."""
+        work = gitlab_checkout(Upstream(tmp_path, GOOD), tmp_path, monkeypatch)
+        (work / "cchk.toml").write_text(
+            "[pull_request]\nrequire_issue_reference = true\n"
+            'ai_declaration_checkboxes = ["No AI tools were used", "AI tools were used"]\n'
+        )
+        monkeypatch.setenv("CI_MERGE_REQUEST_DESCRIPTION", "Adds the form. Closes #12")
+
+        assert ci.main(["--message=false", "--branch=false"]) == 0
+        assert "Merge request description\n  passed" in capfd.readouterr().out
+
+        argv = ["--message=false", "--branch=false", "--pr-body-ai-attribution=true"]
+        assert ci.main(argv) == 1
+        assert "CC501" in capfd.readouterr().out
+
     def test_a_cut_description_without_a_reference_leaves_cc502_open(
         self,
         tmp_path: Path,

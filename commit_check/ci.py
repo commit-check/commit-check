@@ -230,7 +230,9 @@ def rebase_check_is_on() -> bool:
 
 
 #: The description rules that turn the description check on by themselves.
-#: CC501 waits for ``pr-body-ai-attribution``, as it did before them.
+#: CC501 waits for ``pr-body-ai-attribution``, as it did before them: without
+#: it the description is checked with ``--ai-attribution ignore``, which
+#: leaves the AI declaration out with the other AI rules.
 DESCRIPTION_CHECKS = frozenset({"issue_reference", "description_min_length"})
 
 
@@ -495,7 +497,7 @@ class Job:
                 args = ["--ai-attribution-only"]
         if not self.settings["pr-body-ai-attribution"]:
             # Only the description rules were asked for: the AI attribution
-            # rules stay off for the description, as before.
+            # rules and the AI declaration (CC501) stay off, as before.
             args += ["--ai-attribution", "ignore"]
         self.check(heading, args, text=description + "\n")
 

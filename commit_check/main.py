@@ -284,7 +284,8 @@ def _get_parser() -> argparse.ArgumentParser:
         help="check a pull or merge request description piped on stdin against "
         "every rule a description can meet: its AI attribution (CC013 to "
         "CC016), its AI declaration (CC501), its issue reference (CC502) and its "
-        "length (CC503), each when the config turns it on; implies --message",
+        "length (CC503), each when the config turns it on; with --ai-attribution "
+        "ignore, the AI rules and the declaration are left out; implies --message",
     )
     # The name it shipped with in 2.20.1, kept so existing scripts still work.
     check_group.add_argument(
@@ -841,6 +842,12 @@ def _get_requested_checks(args: argparse.Namespace) -> set[str]:
             requested_checks |= PR_TITLE_CHECKS
         else:
             requested_checks |= MESSAGE_CHECKS
+        description = args.pr_body or args.ai_attribution_only
+        if description and args.ai_attribution == "ignore":
+            # Asked on the command line to leave the AI rules out of a
+            # description, as commit-check-ci and the GitHub Action and App do
+            # when their AI switch is off: its AI declaration (CC501) goes too.
+            requested_checks.discard("ai_declaration")
     if args.branch:
         requested_checks |= BRANCH_CHECKS
     if args.tag:
