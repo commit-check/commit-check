@@ -825,6 +825,24 @@ def _resolve_stdin_for_non_message(
     return stdin_content, False
 
 
+def _message_checks(args: argparse.Namespace) -> set[str]:
+    """The checks ``--message`` and the flags that imply it request."""
+    if args.pr_body:
+        checks = set(PR_BODY_CHECKS)
+    elif args.ai_attribution_only:
+        checks = set(AI_TEXT_CHECKS)
+    elif args.pr_title:
+        return set(PR_TITLE_CHECKS)
+    else:
+        return set(MESSAGE_CHECKS)
+    if args.ai_attribution == "ignore":
+        # Asked on the command line to leave the AI rules out of a
+        # description, as commit-check-ci and the GitHub Action and App do
+        # when their AI switch is off: its AI declaration (CC501) goes too.
+        checks.discard("ai_declaration")
+    return checks
+
+
 def _get_requested_checks(args: argparse.Namespace) -> set[str]:
     """The validation checks the CLI flags request.
 
@@ -834,20 +852,7 @@ def _get_requested_checks(args: argparse.Namespace) -> set[str]:
     requested_checks: set[str] = set()
 
     if args.message:
-        if args.pr_body:
-            requested_checks |= PR_BODY_CHECKS
-        elif args.ai_attribution_only:
-            requested_checks |= AI_TEXT_CHECKS
-        elif args.pr_title:
-            requested_checks |= PR_TITLE_CHECKS
-        else:
-            requested_checks |= MESSAGE_CHECKS
-        description = args.pr_body or args.ai_attribution_only
-        if description and args.ai_attribution == "ignore":
-            # Asked on the command line to leave the AI rules out of a
-            # description, as commit-check-ci and the GitHub Action and App do
-            # when their AI switch is off: its AI declaration (CC501) goes too.
-            requested_checks.discard("ai_declaration")
+        requested_checks |= _message_checks(args)
     if args.branch:
         requested_checks |= BRANCH_CHECKS
     if args.tag:
