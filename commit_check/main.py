@@ -517,10 +517,12 @@ def _get_parser() -> argparse.ArgumentParser:
         default=None,
         choices=list(AI_ATTRIBUTION_POLICIES),
         metavar="POLICY",
-        help="AI attribution policy: ignore (default), forbid or disclose. "
-        "'forbid' rejects commits with known AI tool signatures; 'disclose' "
-        "accepts AI assistance disclosed with an accepted trailer and "
-        "rejects the tool as a co-author or a sign-off.",
+        help="AI attribution policy: ignore (default), forbid, disclose or "
+        "require. 'forbid' rejects commits with known AI tool signatures; "
+        "'disclose' accepts AI assistance disclosed with an accepted trailer "
+        "and rejects the tool as a co-author or a sign-off; 'require' is "
+        "disclose with a disclosure on every commit, 'Assisted-by: none' when "
+        "no AI tool helped.",
     )
 
     commit_group.add_argument(
@@ -529,7 +531,8 @@ def _get_parser() -> argparse.ArgumentParser:
         default=None,
         metavar="LIST",
         help="comma-separated trailers that disclose AI assistance under "
-        "--ai-attribution=disclose (default: Assisted-by,Generated-by)",
+        "--ai-attribution=disclose or require (default: "
+        "Assisted-by,Generated-by)",
     )
 
     commit_group.add_argument(

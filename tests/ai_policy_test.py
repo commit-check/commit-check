@@ -224,3 +224,50 @@ class TestProposeFix:
             fixed = fix_for(message, ["Assisted-by"])
             assert fixed, message
             assert analyze(fixed, ["Assisted-by"]).compliant, fixed
+
+
+class TestNoneDisclosure:
+    """``Assisted-by: none`` declares that no AI tool helped."""
+
+    def test_none_is_declared_but_discloses_no_tool(self):
+        report = analyze("feat: add x\n\nAssisted-by: none", ACCEPTED)
+        assert report.declared
+        assert not report.disclosed
+        assert report.evidence == []
+        assert report.compliant
+
+    def test_none_passes_any_value_pattern(self):
+        report = analyze("feat: add x\n\nAssisted-by: NONE", ACCEPTED, r"^\S+/\S+")
+        assert report.malformed == []
+
+    def test_a_silent_message_is_not_declared(self):
+        assert not analyze("feat: add x", ACCEPTED).declared
+
+    def test_none_goes_when_a_stamp_shows_a_tool(self):
+        message = f"feat: add x\n\nAssisted-by: none\n\n{CLAUDE_STAMP}"
+        assert fix_for(message) == (
+            f"feat: add x\n\n{CLAUDE_STAMP}\n\nAssisted-by: Claude Code"
+        )
+
+    def test_none_beside_a_named_tool_is_not_compliant(self):
+        report = analyze(
+            "feat: add x\n\nAssisted-by: none\nGenerated-by: Claude Code", ACCEPTED
+        )
+        assert not report.compliant
+
+    def test_the_fix_drops_none_beside_a_named_tool(self):
+        message = (
+            "feat: add x\n\nAssisted-by: none\nGenerated-by: Claude Code\n"
+            f"{CLAUDE_CO_AUTHOR}"
+        )
+        assert fix_for(message) == "feat: add x\n\nGenerated-by: Claude Code"
+
+    def test_the_fix_keeps_a_body_line_that_quotes_none(self):
+        message = (
+            "docs: x\n\nWrite Assisted-by: none in the guide.\n\n"
+            "Assisted-by: none\nGenerated-by: Claude Code"
+        )
+        assert fix_for(message) == (
+            "docs: x\n\nWrite Assisted-by: none in the guide.\n\n"
+            "Generated-by: Claude Code"
+        )

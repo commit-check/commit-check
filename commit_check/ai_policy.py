@@ -18,7 +18,11 @@ import re
 from dataclasses import dataclass
 from functools import lru_cache
 
-from commit_check.ai_signatures import detect_ai_signatures, find_trailers
+from commit_check.ai_signatures import (
+    detect_ai_signatures,
+    find_trailers,
+    is_none_disclosure,
+)
 from commit_check.ai_signatures_data import (
     GENERIC_AI,
     PERSON_TRAILERS,
@@ -49,6 +53,11 @@ class Disclosure:
     def ok(self) -> bool:
         return not self.problem
 
+    @property
+    def says_none(self) -> bool:
+        """Whether it declares that no AI tool helped (``Assisted-by: none``)."""
+        return is_none_disclosure(self.value)
+
 
 @dataclass(frozen=True)
 class AiPolicyReport:
@@ -67,8 +76,18 @@ class AiPolicyReport:
 
     @property
     def disclosed(self) -> bool:
-        """Whether an accepted, well-formed disclosure is present."""
+        """Whether an accepted, well-formed disclosure names a tool."""
+        return any(d.ok and not d.says_none for d in self.disclosures)
+
+    @property
+    def declared(self) -> bool:
+        """Whether an accepted disclosure says either way, ``none`` included."""
         return any(d.ok for d in self.disclosures)
+
+    @property
+    def says_none(self) -> list[Disclosure]:
+        """The disclosures that declare no AI tool helped."""
+        return [d for d in self.disclosures if d.says_none]
 
     @property
     def malformed(self) -> list[Disclosure]:
@@ -96,6 +115,8 @@ class AiPolicyReport:
             or self.malformed
             or self.co_author_lines
             or self.signoff_lines
+            # "none" beside a tool contradicts itself.
+            or (self.says_none and self.disclosed)
         )
 
 
@@ -117,7 +138,9 @@ def _problem_with(value: str, pattern: str) -> str:
     """Why a disclosure does not count, or ``""`` when it does."""
     if not value:
         return "empty"
-    if pattern and not re.match(pattern, value):
+    # "none" is the one value every project's pattern accepts: it names no
+    # tool, so there is no agent/model to write.
+    if pattern and not is_none_disclosure(value) and not re.match(pattern, value):
         return "pattern"
     return ""
 
@@ -201,25 +224,51 @@ def propose_fix(
         return None
     key = accepted[0]
     needed = not report.disclosed
-    rewrites: dict[str, str | None] = {}
-    for signature in (
-        *report.co_author_lines,
-        *report.signoff_lines,
-        *report.other_disclosures,
-    ):
-        rewrites[signature["matched_text"]] = (
+    rewrites: dict[str, str | None] = {
+        signature["matched_text"]: (
             f"{key}: {_disclosed_value(signature)}" if needed else None
         )
+        for signature in (
+            *report.co_author_lines,
+            *report.signoff_lines,
+            *report.other_disclosures,
+        )
+    }
+    rewritten = bool(rewrites)
     fixed = (rewrite_lines(message, rewrites) if rewrites else None) or message
-    if needed and not rewrites:
-        # Only a vendor's mark says a tool was here, so nothing is rewritten
-        # and the disclosure is added. A mark that names no particular tool
-        # gives nothing to write after the key.
-        tools = list(dict.fromkeys(s["tool"] for s in report.stamps))
-        if GENERIC_AI.name in tools:
+    # Every way to fall short shows a tool helped, so "none" is not true.
+    fixed = _drop_lines(fixed, {d.line.strip() for d in report.says_none})
+    if needed and not rewritten:
+        appended = _append_stamp_disclosures(fixed, report, key)
+        if appended is None:
             return None
-        for tool in tools:
-            fixed = append_trailer(fixed, f"{key}: {tool}")
+        fixed = appended
     if fixed == message or not analyze(fixed, accepted, pattern).compliant:
         return None
     return fixed
+
+
+def _drop_lines(message: str, lines: set[str]) -> str:
+    """*message* without the lines that are exactly one of *lines*.
+
+    A whole line, not a part of one: a body line that quotes a trailer
+    ("Write Assisted-by: none when ...") is the author's text and stays.
+    """
+    kept = [line for line in message.splitlines() if line.strip() not in lines]
+    return re.sub(r"\n{3,}", "\n\n", "\n".join(kept)).strip()
+
+
+def _append_stamp_disclosures(
+    message: str, report: AiPolicyReport, key: str
+) -> str | None:
+    """*message* with a disclosure for every tool only a vendor's mark names.
+
+    Nothing is rewritten then, and the disclosure is added. A mark that
+    names no particular tool gives nothing to write after the key.
+    """
+    tools = list(dict.fromkeys(s["tool"] for s in report.stamps))
+    if GENERIC_AI.name in tools:
+        return None
+    for tool in tools:
+        message = append_trailer(message, f"{key}: {tool}")
+    return message

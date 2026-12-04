@@ -29,6 +29,7 @@ from commit_check.ai_signatures import (
     detect_ai_author,
     detect_ai_signatures,
 )
+from commit_check.ai_signatures_data import PERSON_TRAILER_KEYS
 from commit_check.fixes import (
     fix_branch_type,
     fix_conventional_header,
@@ -1908,12 +1909,17 @@ class AiAttributionValidator(BaseValidator):
             return ValidationResult.SKIP
 
         message = self._get_commit_message(context)
-        if not message:
+        # An empty message someone handed over declares nothing, so a
+        # required disclosure is still owed; one git had nothing for is
+        # nothing to check.
+        if not message and not (
+            self.rule.required and self._message_was_supplied(context)
+        ):
             return ValidationResult.PASS
 
         if self.rule.check != "ai_attribution":
             self._checked_value = message
-            return self._judge_under_disclose(message)
+            return self._judge_under_disclose(message, context.not_a_commit)
 
         if self.rule.value != "forbid":
             # No-op policy: nothing is checked, so no value is recorded.
@@ -1949,13 +1955,54 @@ class AiAttributionValidator(BaseValidator):
         )
         return ValidationResult.FAIL
 
-    def _judge_under_disclose(self, message: str) -> ValidationResult:
+    def _judge_under_disclose(
+        self, message: str, not_a_commit: bool = False
+    ) -> ValidationResult:
         accepted = self.rule.allowed or list(DEFAULT_AI_DISCLOSURE_TRAILERS)
         pattern = self.rule.regex or ""
         report = ai_policy.analyze(message, accepted, pattern)
         if self.rule.check == "ai_disclosure":
-            return self._judge_disclosure(message, report, accepted, pattern)
+            verdict = self._judge_disclosure(message, report, accepted, pattern)
+            if verdict is ValidationResult.PASS and self._owes_disclosure(
+                message, report, not_a_commit
+            ):
+                return self._fail_undeclared(accepted, message.split("\n", 1)[0])
+            return verdict
         return self._judge_person_role(message, report, accepted, pattern)
+
+    def _owes_disclosure(
+        self, message: str, report: ai_policy.AiPolicyReport, not_a_commit: bool
+    ) -> bool:
+        """Whether ``ai_attribution = "require"`` finds this commit silent.
+
+        A pull request title or description is no commit, and a merge,
+        revert or fixup commit is one git wrote: none of them is asked.
+        """
+        if not self.rule.required or not_a_commit or report.declared:
+            return False
+        subject = message.split("\n", 1)[0]
+        return not (
+            is_merge_subject(subject)
+            or is_revert_subject(subject)
+            or is_autosquash_subject(subject)
+        )
+
+    def _fail_undeclared(self, accepted: list[str], subject: str) -> ValidationResult:
+        # "Co-authored-by: none" credits nobody, so the advice names a
+        # trailer that can say none; the config is refused without one.
+        key = next(k for k in accepted if k.lower() not in PERSON_TRAILER_KEYS)
+        self._print_failure(
+            subject,
+            error=(
+                f"No AI disclosure: every commit must say whether an AI tool "
+                f"helped, with {_or_list(accepted)}"
+            ),
+            suggest=(
+                f'Add "{key}: <tool>", or "{key}: none" when no AI tool helped '
+                '(set by ai_attribution = "require" in the [commit] config)'
+            ),
+        )
+        return ValidationResult.FAIL
 
     def _judge_disclosure(
         self,
@@ -1984,15 +2031,30 @@ class AiAttributionValidator(BaseValidator):
             )
             return ValidationResult.FAIL
 
+        if report.says_none and report.disclosed:
+            self._print_failure(
+                report.says_none[0].line,
+                error=(
+                    "The commit says no AI tool helped and also names one: "
+                    + _first_of([d.line for d in report.disclosures if not d.says_none])
+                ),
+                suggest=f"Keep the tool's line and remove {report.says_none[0].line}",
+            )
+            return ValidationResult.FAIL
+
         if not report.undisclosed:
             return ValidationResult.PASS
 
         fix = ai_policy.propose_fix(message, report, accepted, pattern)
         added = _added_lines(message, fix) if fix else []
+        none = report.says_none
         self._print_failure(
             _first_of([s["matched_text"] for s in report.evidence]),
             error=(
-                f"AI assistance is not disclosed with {_or_list(accepted)} "
+                f"{none[0].line}, but the commit shows AI assistance "
+                f"— detected: {_tools(report.evidence)}"
+                if none
+                else f"AI assistance is not disclosed with {_or_list(accepted)} "
                 f"— detected: {_tools(report.evidence)}"
             ),
             suggest=f'Disclose the tool with "{added[0]}"' if added else None,
@@ -2102,7 +2164,7 @@ class AiAuthorValidator(BaseValidator):
             )
         else:
             suggest = "Author the commit yourself: git commit --amend --reset-author"
-        if self.rule.value == "disclose":
+        if self.rule.value in ("disclose", "require"):
             trailers = self.rule.allowed or list(DEFAULT_AI_DISCLOSURE_TRAILERS)
             suggest += f', and disclose the tool with "{trailers[0]}: {tool}"'
         self._print_failure(
