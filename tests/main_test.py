@@ -2535,6 +2535,46 @@ class TestPrBody:
             "CC502",
         ]
 
+    @pytest.mark.parametrize("flag", ["--pr-body", "--ai-attribution-only"])
+    def test_ai_attribution_ignore_leaves_the_declaration_out(
+        self, mocker, capsys, monkeypatch, pinned_author, tmp_path, flag
+    ):
+        """The AI switch off in commit-check-ci, the Action and the App."""
+        rc, data = self._run_json(
+            mocker,
+            capsys,
+            monkeypatch,
+            "Adds a parser. Fixes #12\n",
+            flag,
+            "--ai-attribution",
+            "ignore",
+            "--config",
+            self._config(tmp_path),
+        )
+        assert rc == 0
+        assert "CC501" not in [c["rule_id"] for c in data["checks"]]
+
+    def test_ai_attribution_ignore_in_the_config_keeps_the_declaration(
+        self, mocker, capsys, monkeypatch, pinned_author, tmp_path
+    ):
+        """Only the flag leaves it out: "ignore" is the config's default."""
+        config = tmp_path / "cchk.toml"
+        config.write_text(
+            '[commit]\nai_attribution = "ignore"\n\n[pull_request]\n'
+            'ai_declaration_checkboxes = ["No AI tools were used", "AI tools were used"]\n'
+        )
+        rc, data = self._run_json(
+            mocker,
+            capsys,
+            monkeypatch,
+            "Adds a parser.\n",
+            "--pr-body",
+            "--config",
+            str(config),
+        )
+        assert rc == 1
+        assert [c["rule_id"] for c in data["checks"]] == ["CC501"]
+
     def test_a_description_without_an_issue_fails(
         self, mocker, capsys, monkeypatch, pinned_author, tmp_path
     ):
