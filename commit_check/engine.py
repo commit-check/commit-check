@@ -434,10 +434,9 @@ class BaseValidator(ABC):
         if context.stdin_text is not None:
             return context.stdin_text
         if context.commit_file:
-            try:
-                return read_commit_message_file(context.commit_file)
-            except OSError:
-                pass
+            # A named file is read, or the run fails: the body of HEAD is
+            # not the body of the message the caller asked about.
+            return read_commit_message_file(context.commit_file)
         if context.rev is not None:
             return get_commit_info("b", context.rev)
         return get_commit_info("b")

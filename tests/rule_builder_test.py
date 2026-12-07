@@ -601,8 +601,9 @@ class TestDiscloseRuleBuilder:
     ):
         """Each item goes into one combined regex; a broken one used to
         surface at the first match, unnamed and with exit code 1."""
+        builder = RuleBuilder({section: {key: value}})
         with pytest.raises(ConfigError) as excinfo:
-            RuleBuilder({section: {key: value}}).build_all_rules()
+            builder.build_all_rules()
         assert excinfo.value.setting == f"[{section}] {key}"
         assert f"[{section}] {key} is not a valid regex" in str(excinfo.value)
 
