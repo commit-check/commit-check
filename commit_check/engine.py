@@ -18,6 +18,7 @@ from typing import ClassVar
 from commit_check import (
     DEFAULT_AI_DISCLOSURE_TRAILERS,
     DEPENDENCY_UPDATE_BOTS,
+    GIT_AUTOSQUASH_SUBJECT_PATTERN,
     GIT_MERGE_SUBJECT_PATTERN,
     GIT_REVERT_SUBJECT_PATTERN,
     ai_policy,
@@ -98,8 +99,9 @@ def is_revert_subject(subject: str) -> bool:
 # "git rebase --autosquash" folds these commits into their target, so the
 # subject behind the prefix is one already judged on its own commit, or,
 # after "amend! ", one about to be replaced. Git writes the prefix exactly
-# so, trailing space included: "fixup!! ..." or "Fixup! ..." is the author's.
-_GIT_AUTOSQUASH_SUBJECT = re.compile(r"^(?:fixup|squash|amend)! ")
+# so, trailing space included, or the bare marker for a target with an empty
+# subject: "fixup!! ...", "fixup!x" or "Fixup! ..." is the author's.
+_GIT_AUTOSQUASH_SUBJECT = re.compile(GIT_AUTOSQUASH_SUBJECT_PATTERN)
 
 
 def is_autosquash_subject(subject: str) -> bool:

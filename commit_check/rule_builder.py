@@ -18,6 +18,7 @@ from commit_check import (
     DEFAULT_ISSUE_REFERENCE_PATTERN,
     DEFAULT_PUSH_RULES,
     DEFAULT_TAG_REGEX,
+    GIT_AUTOSQUASH_SUBJECT_PATTERN,
     GIT_MERGE_SUBJECT_PATTERN,
     GIT_REVERT_SUBJECT_PATTERN,
 )
@@ -1052,7 +1053,7 @@ class RuleBuilder:
         # prefix exactly as below, trailing space or quote included, so author
         # prose such as "Merged ...", "Merge the parser tables" or
         # "fixup!! ..." is still held to the format.
-        git_prefixes = rf"^(?:{GIT_MERGE_SUBJECT_PATTERN}|{GIT_REVERT_SUBJECT_PATTERN}|fixup! |squash! |amend! )"
+        git_prefixes = rf"^(?:{GIT_MERGE_SUBJECT_PATTERN}|{GIT_REVERT_SUBJECT_PATTERN}|{GIT_AUTOSQUASH_SUBJECT_PATTERN})"
         return (
             rf"^({types_pattern})(\([\w\-\.]+\))?(!)?: [^\n]+([\s\S]*)|{git_prefixes}"
         )

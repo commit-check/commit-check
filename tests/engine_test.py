@@ -1216,6 +1216,8 @@ class TestCommitTypeValidator:
         [
             ("Merge branch 'feature'", False),
             ("Merge pull request #12 from org/feature", False),
+            ("Merge ../remote", False),
+            ("Merge /srv/git/remote", False),
             ("Merge lowercase parser tables", True),
             ("Merge sort helper into utils", True),
         ],
@@ -1288,7 +1290,15 @@ class TestCommitTypeValidator:
 
     @pytest.mark.benchmark
     @pytest.mark.parametrize(
-        "message", ["fixup! feat: x", "squash! feat: x", "amend! feat: x"]
+        "message",
+        [
+            "fixup! feat: x",
+            "squash! feat: x",
+            "amend! feat: x",
+            # The target's subject was empty: git leaves the bare marker.
+            "fixup!",
+            "amend!\n\nnew message",
+        ],
     )
     def test_every_autosquash_prefix_is_a_fixup_commit(self, message):
         """git --autosquash folds fixup!, squash! and amend! alike; CC009
@@ -1301,7 +1311,9 @@ class TestCommitTypeValidator:
         assert CommitTypeValidator(allowed).validate(context) == ValidationResult.PASS
 
     @pytest.mark.benchmark
-    @pytest.mark.parametrize("message", ["squashed: feat x", "amended the docs"])
+    @pytest.mark.parametrize(
+        "message", ["squashed: feat x", "amended the docs", "fixup!x"]
+    )
     def test_words_like_squash_are_not_fixup_commits(self, message):
         """Only git's own "<prefix>!" marker counts, not the word in prose."""
         rule = ValidationRule(check="allow_fixup_commits", value=False)

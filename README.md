@@ -201,8 +201,8 @@ The top-level `status` is `skip` when every check skipped, or when no check
 ran at all; the exit code is still `0`.
 
 A setting that is not in force, such as a misspelt key, an `inherit_from` that
-could not be loaded, a `[files]` value that cannot be used or an invalid
-`CCHK_*` value, is printed on stderr and also listed in `notices`, which is
+could not be loaded, a `[files]` value that cannot be used or an unknown
+`CCHK_*` variable, is printed on stderr and also listed in `notices`, which is
 empty when there are none:
 
 ```json
