@@ -19,7 +19,7 @@ from commit_check import (
     DEFAULT_PUSH_RULES,
     DEFAULT_TAG_REGEX,
 )
-from commit_check.config import deep_merge, report_notice
+from commit_check.config import ConfigError, deep_merge, report_notice
 from commit_check.config import load_config as load_toml_config
 
 
@@ -302,9 +302,15 @@ class ConfigMerger:
     def parse_env_vars(notices: list[dict[str, str]] | None = None) -> dict[str, Any]:
         """Parse environment variables with CCHK_ prefix into config dict.
 
-        :param notices: Where to add a notice for a value that cannot be
-            parsed, as well as printing it; see
-            :func:`~commit_check.config.report_notice`.
+        A value that cannot be parsed is a configuration error, as the same
+        value in the TOML file is: skipping it would leave its rule at the
+        default without anyone noticing. An empty value for a number or a
+        true/false setting counts as unset. A ``CCHK_`` variable that names
+        no setting is reported, as an unknown key in the TOML file is.
+
+        :param notices: Where to add a notice for an unknown variable, as
+            well as printing it; see :func:`~commit_check.config.report_notice`.
+        :raises ConfigError: For a value that cannot be parsed.
         """
         config: dict[str, Any] = {
             "commit": {},
@@ -317,19 +323,26 @@ class ConfigMerger:
 
         for env_var, (section, key, parser) in ConfigMerger.ENV_VAR_MAPPING.items():
             value = os.environ.get(env_var)
-            if value is not None:
-                try:
-                    parsed_value = parser(value)
-                    config[section][key] = parsed_value
-                except (ValueError, TypeError) as e:
-                    # Log warning but don't fail - just skip invalid env vars.
-                    # stderr, so --format json output stays parseable.
-                    report_notice(
-                        notices,
-                        env_var,
-                        f"Invalid value for {env_var}: {e}",
-                        mark="Warning:",
-                    )
+            if value is None:
+                continue
+            if parser in (parse_bool, parse_int) and not value.strip():
+                continue
+            try:
+                config[section][key] = parser(value)
+            except (ValueError, TypeError) as e:
+                raise ConfigError(f"{env_var}: {e}", setting=env_var) from e
+
+        known = list(ConfigMerger.ENV_VAR_MAPPING)
+        for env_var in sorted(os.environ):
+            if env_var.startswith("CCHK_") and env_var not in known:
+                match = difflib.get_close_matches(env_var, known, n=1)
+                hint = f"; did you mean {match[0]}?" if match else ""
+                report_notice(
+                    notices,
+                    env_var,
+                    f"unknown setting {env_var} is ignored{hint}",
+                    mark="⚠",
+                )
 
         # Remove empty sections
         config = {k: v for k, v in config.items() if v}
@@ -370,7 +383,7 @@ class ConfigMerger:
             config_path: Optional path to TOML config file
             notices: Where to add a notice for each setting that is not in
                 force (an ``inherit_from`` not followed, an unknown setting,
-                a ``CCHK_*`` value that cannot be parsed), as well as
+                an unknown ``CCHK_*`` variable), as well as
                 printing it; see :func:`~commit_check.config.report_notice`.
 
         Returns:

@@ -409,10 +409,11 @@ class BaseValidator(ABC):
         if not message:
             return False
 
+        # Trailer keys are case-insensitive to git: "Co-Authored-By:" too.
         co_authors = re.findall(
             r"^Co-authored-by:\s*([^<\n]+)\s*(?:<|$)",
             message,
-            re.MULTILINE,
+            re.MULTILINE | re.IGNORECASE,
         )
         for co_author in co_authors:
             if co_author.strip() in ignore_authors:
@@ -1812,15 +1813,18 @@ class CommitTypeValidator(BaseValidator):
 
     def _is_merge_commit_allowed(self, message: str) -> bool:
         """Check if merge commits are allowed."""
-        is_merge = message.startswith("Merge ")
+        # Only the subjects merge tools write: "Merge the parser tables" is
+        # the author's own subject, not a merge commit.
+        is_merge = is_merge_subject(message)
         # If rule value is True, allow merge commits. If False, reject them.
         return not is_merge or self.rule.value
 
     def _is_revert_commit_allowed(self, message: str) -> bool:
         """Check if revert commits are allowed."""
-        # 'Reapply "..."' is git's subject for reverting a revert, so it is
-        # one too.
-        is_revert = message.lower().startswith("revert ") or is_revert_subject(message)
+        # Only the subjects git revert writes, 'Revert "..."' and, for the
+        # revert of a revert, 'Reapply "..."': "Revert the parser change" is
+        # the author's own subject.
+        is_revert = is_revert_subject(message)
         return not is_revert or self.rule.value
 
     def _is_empty_commit_allowed(self, message: str) -> bool:
@@ -1836,7 +1840,7 @@ class CommitTypeValidator(BaseValidator):
         ``amend!``. ``git rebase --autosquash`` folds all three away, so all
         three are the commits this rule is about.
         """
-        is_fixup = message.startswith(("fixup!", "squash!", "amend!"))
+        is_fixup = is_autosquash_subject(message)
         return not is_fixup or self.rule.value
 
     def _is_wip_commit_allowed(self, message: str) -> bool:

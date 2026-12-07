@@ -1211,6 +1211,25 @@ class TestCommitTypeValidator:
                 result = validator.validate(context)
                 assert result == ValidationResult.FAIL
 
+    @pytest.mark.parametrize(
+        "message, allowed",
+        [
+            ("Merge branch 'feature'", False),
+            ("Merge pull request #12 from org/feature", False),
+            ("Merge lowercase parser tables", True),
+            ("Merge sort helper into utils", True),
+        ],
+    )
+    def test_merge_commits_not_allowed(self, message, allowed):
+        """Only the subjects merge tools write are merge commits; a subject
+        the author typed that starts with the word is not."""
+        rule = ValidationRule(check="allow_merge_commits", value=False)
+        validator = CommitTypeValidator(rule)
+        validator._suppress_output = True
+        result = validator.validate(ValidationContext(stdin_text=message))
+        expected = ValidationResult.PASS if allowed else ValidationResult.FAIL
+        assert result == expected
+
     @pytest.mark.benchmark
     def test_validate_revert_commit_allowed(self):
         """Test revert commit validation when allowed."""
@@ -1235,6 +1254,8 @@ class TestCommitTypeValidator:
             ('Reapply "feat: add feature"', False),
             ("revert: drop the cache", True),
             ("Reapply the parser change", True),
+            ("Revert the parser change", True),
+            ("revert to the old logo", True),
         ],
     )
     def test_revert_commits_not_allowed(self, message, allowed):
@@ -2965,6 +2986,21 @@ class TestCoAuthorSkip:
         assert validator._skip_reason == (
             "co-author coderabbitai[bot] is in [commit].ignore_authors"
         )
+
+    @pytest.mark.parametrize(
+        "key", ["Co-authored-by", "Co-Authored-By", "co-authored-by"]
+    )
+    def test_co_author_trailer_key_is_case_insensitive(self, key):
+        """git reads trailer keys in any case, and tools write them
+        differently: Claude Code writes "Co-Authored-By:"."""
+        rule = ValidationRule(check="message", regex=CONVENTIONAL_COMMIT_REGEX)
+        validator = CommitMessageValidator(rule)
+        message = f"Update README\n\n{key}: Release Bot <bot@example.com>"
+        config = {"commit": {"ignore_authors": ["Release Bot"]}}
+        context = ValidationContext(stdin_text=message, config=config)
+
+        with patch("commit_check.engine.get_commit_info", return_value="other-author"):
+            assert validator.validate(context) == ValidationResult.SKIP
 
     @pytest.mark.benchmark
     def test_co_author_not_in_ignore_list_does_not_skip(self):

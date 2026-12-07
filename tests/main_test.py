@@ -682,8 +682,10 @@ class TestMainFunctionEdgeCases:
     # Removed problematic tests that had configuration dependency issues
 
     @pytest.mark.benchmark
-    def test_main_with_dry_run_all_checks(self, mocker, monkeypatch):
+    def test_main_with_dry_run_all_checks(self, mocker, monkeypatch, tmp_path):
         """Test main function with dry run and all checks."""
+        message_file = tmp_path / "COMMIT_EDITMSG"
+        message_file.write_text("invalid commit message\n")
         # Mock git operations
         mocker.patch(
             "subprocess.run",
@@ -697,7 +699,7 @@ class TestMainFunctionEdgeCases:
             [
                 "commit-check",
                 "--message",
-                "invalid commit message",
+                str(message_file),
                 "--branch",
                 "--author-name",
                 "--author-email",
@@ -721,8 +723,10 @@ class TestMainFunctionEdgeCases:
         assert result in [0, 1]  # Either passes or fails gracefully
 
     @pytest.mark.benchmark
-    def test_nonexistent_config_file_error(self, capsys, monkeypatch):
+    def test_nonexistent_config_file_error(self, capsys, monkeypatch, tmp_path):
         """Test that specifying a non-existent config file returns error."""
+        message_file = tmp_path / "COMMIT_EDITMSG"
+        message_file.write_text("feat: test\n")
         monkeypatch.setattr(
             "sys.argv",
             [
@@ -730,7 +734,7 @@ class TestMainFunctionEdgeCases:
                 "--config",
                 "/nonexistent/config.toml",
                 "--message",
-                "feat: test",
+                str(message_file),
             ],
         )
 
@@ -1047,18 +1051,21 @@ class TestPositionalArgumentFeature:
                 os.unlink(f.name)
 
     @pytest.mark.benchmark
-    def test_positional_arg_nonexistent_file(self, mocker, monkeypatch):
-        """Test that positional argument with non-existent file falls back to git."""
-        # Mock git to return a valid commit message
-        mocker.patch(
-            "commit_check.engine.get_commit_info",
-            return_value="feat: add fallback commit from git",
-        )
+    def test_positional_arg_nonexistent_file(self, mocker, capsys, monkeypatch):
+        """A message file that is not there is a setup error, not HEAD's message.
 
-        monkeypatch.setattr("sys.argv", ["commit-check", "/nonexistent/commit_msg.txt"])
-        result = main()
-        # Should fall back to git and pass
-        assert result == 0
+        Falling back to git judged the last commit in its place, so a mistyped
+        path, or a message's text passed where a path goes, passed silently.
+        """
+        get_commit_info = mocker.patch("commit_check.engine.get_commit_info")
+        monkeypatch.setattr(
+            "sys.argv", ["commit-check", "-m", "/nonexistent/commit_msg.txt"]
+        )
+        assert main() == 2
+        get_commit_info.assert_not_called()
+        err = capsys.readouterr().err
+        assert "no commit message file at '/nonexistent/commit_msg.txt'" in err
+        assert "commit-check -m" in err
 
 
 class TestJsonFormat:
@@ -1083,13 +1090,13 @@ class TestJsonFormat:
         assert all("check" in c and "status" in c for c in data["checks"])
 
     @pytest.mark.benchmark
-    def test_json_output_survives_an_invalid_env_var(
+    def test_json_output_survives_an_unknown_env_var(
         self, mocker, capsys, monkeypatch, pinned_author
     ):
-        """The env-var warning goes to stderr, so stdout is still JSON."""
+        """The unknown-variable notice goes to stderr, so stdout is still JSON."""
         mocker.patch("sys.stdin.isatty", return_value=False)
         mocker.patch("sys.stdin.read", return_value="feat: add new feature\n")
-        monkeypatch.setenv("CCHK_SUBJECT_MAX_LENGTH", "abc")
+        monkeypatch.setenv("CCHK_SUBJECT_MAX_LENGHT", "3")
 
         monkeypatch.setattr("sys.argv", [CMD, "-m", "--format", "json"])
         rc = main()
@@ -1098,7 +1105,20 @@ class TestJsonFormat:
         data = json.loads(out)
         assert rc == 0
         assert data["status"] == "pass"
-        assert "Warning: Invalid value for CCHK_SUBJECT_MAX_LENGTH" in err
+        assert "⚠ unknown setting CCHK_SUBJECT_MAX_LENGHT is ignored" in err
+
+    @pytest.mark.benchmark
+    def test_invalid_env_var_exits_2(self, mocker, capsys, monkeypatch, pinned_author):
+        """A value that cannot be parsed is a broken setup, as in the TOML file."""
+        mocker.patch("sys.stdin.isatty", return_value=False)
+        mocker.patch("sys.stdin.read", return_value="feat: add new feature\n")
+        monkeypatch.setenv("CCHK_SUBJECT_MAX_LENGTH", "abc")
+
+        monkeypatch.setattr("sys.argv", [CMD, "-m"])
+        assert main() == 2
+        assert capsys.readouterr().err == (
+            "Error: CCHK_SUBJECT_MAX_LENGTH: Cannot parse 'abc' as integer\n"
+        )
 
     @pytest.mark.benchmark
     def test_json_format_pass_reports_checked_value(
@@ -1331,7 +1351,7 @@ class TestNoticesInJson:
         The control on the instrument: every notice line on stderr has its
         entry, so a site that printed without collecting would show here.
         """
-        monkeypatch.setenv("CCHK_SUBJECT_MAX_LENGTH", "abc")
+        monkeypatch.setenv("CCHK_SUBJECT_MAX_LENGHT", "10")
         rc, data, err = self._run(
             mocker,
             capsys,
@@ -1345,10 +1365,10 @@ class TestNoticesInJson:
         assert [n["setting"] for n in data["notices"]] == [
             "inherit_from",
             "[commit] subject_max_lenght",
-            "CCHK_SUBJECT_MAX_LENGTH",
+            "CCHK_SUBJECT_MAX_LENGHT",
             "[files] max_size",
         ]
-        marks = ["⊘", "⚠", "Warning:", "⊘"]
+        marks = ["⊘", "⚠", "⚠", "⊘"]
         assert err.splitlines() == [
             f"{mark} {n['message']}" for mark, n in zip(marks, data["notices"])
         ]
@@ -1356,7 +1376,8 @@ class TestNoticesInJson:
             'inherit_from "missing-parent.toml" could not be loaded: '
         )
         assert data["notices"][2]["message"] == (
-            "Invalid value for CCHK_SUBJECT_MAX_LENGTH: Cannot parse 'abc' as integer"
+            "unknown setting CCHK_SUBJECT_MAX_LENGHT is ignored; "
+            "did you mean CCHK_SUBJECT_MAX_LENGTH?"
         )
 
     def test_a_nested_inherit_from_is_a_notice(

@@ -588,6 +588,24 @@ class TestDiscloseRuleBuilder:
         )
         assert excinfo.value.setting == "[commit] ai_disclosure_pattern"
 
+    @pytest.mark.parametrize(
+        "section, key, value",
+        [
+            ("branch", "allow_branch_names", ["release/["]),
+            ("branch", "allow_branch_types", ["feature", "fix("]),
+            ("commit", "allow_commit_types", ["feat", "fix("]),
+        ],
+    )
+    def test_a_list_item_that_does_not_compile_names_its_setting(
+        self, section, key, value
+    ):
+        """Each item goes into one combined regex; a broken one used to
+        surface at the first match, unnamed and with exit code 1."""
+        with pytest.raises(ConfigError) as excinfo:
+            RuleBuilder({section: {key: value}}).build_all_rules()
+        assert excinfo.value.setting == f"[{section}] {key}"
+        assert f"[{section}] {key} is not a valid regex" in str(excinfo.value)
+
     def test_a_pattern_that_does_not_compile_names_its_setting(self):
         with pytest.raises(ConfigError) as excinfo:
             _ai_rules(
