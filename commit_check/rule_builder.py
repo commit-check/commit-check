@@ -18,6 +18,7 @@ from commit_check import (
     DEFAULT_ISSUE_REFERENCE_PATTERN,
     DEFAULT_PUSH_RULES,
     DEFAULT_TAG_REGEX,
+    GIT_AUTOSQUASH_SUBJECT_PATTERN,
     GIT_MERGE_SUBJECT_PATTERN,
     GIT_REVERT_SUBJECT_PATTERN,
 )
@@ -731,6 +732,8 @@ class RuleBuilder:
             return None
 
         allowed_types = self._get_allowed_commit_types()
+        for commit_type in allowed_types:
+            _checked_regex(commit_type, "[commit] allow_commit_types")
         regex = self._build_conventional_commit_regex(allowed_types)
 
         types_str = ", ".join(allowed_types)
@@ -755,6 +758,12 @@ class RuleBuilder:
 
         allowed_types = self._get_allowed_branch_types()
         allowed_names = self._get_allowed_branch_names()
+        # Each item goes into one combined regex, where a broken one would
+        # surface as an unnamed error at the first match.
+        for branch_type in allowed_types:
+            _checked_regex(branch_type, "[branch] allow_branch_types")
+        for name in allowed_names:
+            _checked_regex(name, "[branch] allow_branch_names")
         regex = self._build_conventional_branch_regex(allowed_types, allowed_names)
         strict = self.branch_config.get("require_description_grammar", False)
 
@@ -1044,7 +1053,7 @@ class RuleBuilder:
         # prefix exactly as below, trailing space or quote included, so author
         # prose such as "Merged ...", "Merge the parser tables" or
         # "fixup!! ..." is still held to the format.
-        git_prefixes = rf"^(?:{GIT_MERGE_SUBJECT_PATTERN}|{GIT_REVERT_SUBJECT_PATTERN}|fixup! |squash! |amend! )"
+        git_prefixes = rf"^(?:{GIT_MERGE_SUBJECT_PATTERN}|{GIT_REVERT_SUBJECT_PATTERN}|{GIT_AUTOSQUASH_SUBJECT_PATTERN})"
         return (
             rf"^({types_pattern})(\([\w\-\.]+\))?(!)?: [^\n]+([\s\S]*)|{git_prefixes}"
         )

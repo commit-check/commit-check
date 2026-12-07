@@ -123,7 +123,8 @@ DEFAULT_TAG_REGEX = (
 # The subjects merge tools write themselves, which no subject rule judges and
 # CC006 alone decides on. git's fmt-merge-msg writes "Merge branch 'x'" (and
 # "branches", "remote-tracking branch", "tag", "commit", each possibly
-# plural), or "Merge <url>" when pulling a remote's HEAD; GitLab writes
+# plural), or "Merge <url>" (a local path too: "Merge ../repo", "Merge
+# /srv/repo") when pulling a remote's HEAD; GitLab writes
 # "Merge branch 'x' into 'y'", GitHub and Bitbucket "Merge pull request #N
 # ...", and the merge refs CI checks out read "Merge <sha> into <sha>".
 # Anything else starting "Merge " is author prose and is held to the rules
@@ -132,8 +133,14 @@ DEFAULT_TAG_REGEX = (
 GIT_MERGE_SUBJECT_PATTERN = (
     r"Merge (?:(?:remote-tracking )?branch(?:es)? '|tags? '|commits? '"
     r"|pull request #|[0-9a-f]{7,64} into [0-9a-f]{7,64}\b"
-    r"|[a-z][a-z0-9+.-]*://|[\w.-]+@[\w.-]+:)"
+    r"|[a-z][a-z0-9+.-]*://|[\w.-]+@[\w.-]+:|\.{0,2}/)"
 )
+
+# The subjects ``git commit --fixup``, ``--squash`` and ``--fixup=amend:``
+# write: the marker, a space and the target's subject, or the bare marker
+# when the target's subject is empty. "fixup!x" or "Fixup! x" is the
+# author's. Unanchored, like GIT_MERGE_SUBJECT_PATTERN.
+GIT_AUTOSQUASH_SUBJECT_PATTERN = r"(?:fixup|squash|amend)!(?: |\n|$)"
 
 # The subjects `git revert` writes: 'Revert "<subject>"', and since git 2.43
 # 'Reapply "<subject>"' when the commit reverted is itself a revert. GitHub's

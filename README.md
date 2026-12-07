@@ -201,8 +201,8 @@ The top-level `status` is `skip` when every check skipped, or when no check
 ran at all; the exit code is still `0`.
 
 A setting that is not in force, such as a misspelt key, an `inherit_from` that
-could not be loaded, a `[files]` value that cannot be used or an invalid
-`CCHK_*` value, is printed on stderr and also listed in `notices`, which is
+could not be loaded, a `[files]` value that cannot be used or an unknown
+`CCHK_*` variable, is printed on stderr and also listed in `notices`, which is
 empty when there are none:
 
 ```json
@@ -250,7 +250,8 @@ page covers each function and how to load a repository's file.
 Exit codes: `0` passed · `1` a check failed · `2` nothing was checked — bad
 usage, or a config that is missing, is not valid TOML, names an unknown rule,
 holds a regex that does not compile or gives a `[commit]` or `[branch]` setting
-a value of the wrong type (`subject_max_length = "abc"`), or git cannot read the
+a value of the wrong type (`subject_max_length = "abc"`, or the same in its
+`CCHK_*` variable), a commit message file that is not there, or git cannot read the
 repository (not a repository, or "dubious ownership"). A `[files]` value it
 cannot use turns that rule off with a notice instead. `--dry-run` reports everything and exits `0`. More output formats: [examples](https://commit-check.com/example/).
 

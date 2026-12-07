@@ -5,6 +5,7 @@ import os
 
 import pytest
 
+from commit_check.config import ConfigError
 from commit_check.config_merger import (
     ConfigMerger,
     deep_merge,
@@ -199,16 +200,39 @@ class TestConfigMergerParseEnvVars:
         assert config["commit"]["author_name_pattern"] == r"^[A-Z][a-z]+ [A-Z][a-z]+$"
         assert config["commit"]["author_email_pattern"] == r"^.+@company\.com$"
 
-    def test_invalid_env_var_is_skipped(self, monkeypatch, capsys):
+    def test_invalid_env_var_is_a_config_error(self, monkeypatch):
+        """The same value in the TOML file exits 2; skipping it here left the
+        rule at its default without anyone noticing."""
         monkeypatch.setenv("CCHK_SUBJECT_MAX_LENGTH", "invalid")
-        config = ConfigMerger.parse_env_vars()
-        # Should not crash, but should print a warning -- on stderr, so that
-        # stdout stays clean for --format json.
+        with pytest.raises(ConfigError) as excinfo:
+            ConfigMerger.parse_env_vars()
+        assert excinfo.value.setting == "CCHK_SUBJECT_MAX_LENGTH"
+        assert str(excinfo.value) == (
+            "CCHK_SUBJECT_MAX_LENGTH: Cannot parse 'invalid' as integer"
+        )
+
+    @pytest.mark.parametrize(
+        "env_var", ["CCHK_SUBJECT_MAX_LENGTH", "CCHK_ALLOW_MERGE_COMMITS"]
+    )
+    def test_empty_number_or_boolean_counts_as_unset(self, monkeypatch, env_var):
+        """A CI template that leaves a variable blank sets nothing."""
+        monkeypatch.setenv(env_var, " ")
+        assert ConfigMerger.parse_env_vars() == {}
+
+    def test_unknown_env_var_is_reported(self, monkeypatch, capsys):
+        """A misspelt variable names no setting, so its rule stays at the
+        default: say so, as an unknown key in the TOML file is."""
+        monkeypatch.setenv("CCHK_SUBJECT_MAX_LENGHT", "10")
+        notices: list[dict[str, str]] = []
+        assert ConfigMerger.parse_env_vars(notices) == {}
+        message = (
+            "unknown setting CCHK_SUBJECT_MAX_LENGHT is ignored; "
+            "did you mean CCHK_SUBJECT_MAX_LENGTH?"
+        )
+        assert notices == [{"setting": "CCHK_SUBJECT_MAX_LENGHT", "message": message}]
         captured = capsys.readouterr()
-        assert "Warning: Invalid value for CCHK_SUBJECT_MAX_LENGTH" in captured.err
+        assert captured.err == f"⚠ {message}\n"
         assert captured.out == ""
-        # Should not have subject_max_length in config
-        assert "subject_max_length" not in config.get("commit", {})
 
     def test_no_env_vars_returns_empty_sections(self, monkeypatch):
         # Clear all CCHK_ environment variables
@@ -485,7 +509,7 @@ class TestUnknownSettings:
         """from_all_sources prints each notice and, given a list, adds it there."""
         for env_var in ConfigMerger.ENV_VAR_MAPPING:
             monkeypatch.delenv(env_var, raising=False)
-        monkeypatch.setenv("CCHK_ALLOW_MERGE_COMMITS", "maybe")
+        monkeypatch.setenv("CCHK_ALLOW_MERGE_COMMIT", "false")
         (tmp_path / "cchk.toml").write_text(
             'inherit_from = "missing.toml"\n[commit]\nsubject_max_lenght = 10\n'
         )
@@ -497,16 +521,17 @@ class TestUnknownSettings:
         assert [n["setting"] for n in notices] == [
             "inherit_from",
             "[commit] subject_max_lenght",
-            "CCHK_ALLOW_MERGE_COMMITS",
+            "CCHK_ALLOW_MERGE_COMMIT",
         ]
         assert notices[2]["message"] == (
-            "Invalid value for CCHK_ALLOW_MERGE_COMMITS: Cannot parse 'maybe' as boolean"
+            "unknown setting CCHK_ALLOW_MERGE_COMMIT is ignored; "
+            "did you mean CCHK_ALLOW_MERGE_COMMITS?"
         )
         err = capsys.readouterr().err.splitlines()
         assert err == [
             f"⊘ {notices[0]['message']}",
             f"⚠ {notices[1]['message']}",
-            f"Warning: {notices[2]['message']}",
+            f"⚠ {notices[2]['message']}",
         ]
 
     def test_without_a_list_the_notices_are_printed_only(

@@ -18,6 +18,7 @@ from typing import ClassVar
 from commit_check import (
     DEFAULT_AI_DISCLOSURE_TRAILERS,
     DEPENDENCY_UPDATE_BOTS,
+    GIT_AUTOSQUASH_SUBJECT_PATTERN,
     GIT_MERGE_SUBJECT_PATTERN,
     GIT_REVERT_SUBJECT_PATTERN,
     ai_policy,
@@ -98,8 +99,9 @@ def is_revert_subject(subject: str) -> bool:
 # "git rebase --autosquash" folds these commits into their target, so the
 # subject behind the prefix is one already judged on its own commit, or,
 # after "amend! ", one about to be replaced. Git writes the prefix exactly
-# so, trailing space included: "fixup!! ..." or "Fixup! ..." is the author's.
-_GIT_AUTOSQUASH_SUBJECT = re.compile(r"^(?:fixup|squash|amend)! ")
+# so, trailing space included, or the bare marker for a target with an empty
+# subject: "fixup!! ...", "fixup!x" or "Fixup! ..." is the author's.
+_GIT_AUTOSQUASH_SUBJECT = re.compile(GIT_AUTOSQUASH_SUBJECT_PATTERN)
 
 
 def is_autosquash_subject(subject: str) -> bool:
@@ -409,10 +411,11 @@ class BaseValidator(ABC):
         if not message:
             return False
 
+        # Trailer keys are case-insensitive to git: "Co-Authored-By:" too.
         co_authors = re.findall(
             r"^Co-authored-by:\s*([^<\n]+)\s*(?:<|$)",
             message,
-            re.MULTILINE,
+            re.MULTILINE | re.IGNORECASE,
         )
         for co_author in co_authors:
             if co_author.strip() in ignore_authors:
@@ -433,10 +436,9 @@ class BaseValidator(ABC):
         if context.stdin_text is not None:
             return context.stdin_text
         if context.commit_file:
-            try:
-                return read_commit_message_file(context.commit_file)
-            except OSError:
-                pass
+            # A named file is read, or the run fails: the body of HEAD is
+            # not the body of the message the caller asked about.
+            return read_commit_message_file(context.commit_file)
         if context.rev is not None:
             return get_commit_info("b", context.rev)
         return get_commit_info("b")
@@ -1812,15 +1814,18 @@ class CommitTypeValidator(BaseValidator):
 
     def _is_merge_commit_allowed(self, message: str) -> bool:
         """Check if merge commits are allowed."""
-        is_merge = message.startswith("Merge ")
+        # Only the subjects merge tools write: "Merge the parser tables" is
+        # the author's own subject, not a merge commit.
+        is_merge = is_merge_subject(message)
         # If rule value is True, allow merge commits. If False, reject them.
         return not is_merge or self.rule.value
 
     def _is_revert_commit_allowed(self, message: str) -> bool:
         """Check if revert commits are allowed."""
-        # 'Reapply "..."' is git's subject for reverting a revert, so it is
-        # one too.
-        is_revert = message.lower().startswith("revert ") or is_revert_subject(message)
+        # Only the subjects git revert writes, 'Revert "..."' and, for the
+        # revert of a revert, 'Reapply "..."': "Revert the parser change" is
+        # the author's own subject.
+        is_revert = is_revert_subject(message)
         return not is_revert or self.rule.value
 
     def _is_empty_commit_allowed(self, message: str) -> bool:
@@ -1836,7 +1841,7 @@ class CommitTypeValidator(BaseValidator):
         ``amend!``. ``git rebase --autosquash`` folds all three away, so all
         three are the commits this rule is about.
         """
-        is_fixup = message.startswith(("fixup!", "squash!", "amend!"))
+        is_fixup = is_autosquash_subject(message)
         return not is_fixup or self.rule.value
 
     def _is_wip_commit_allowed(self, message: str) -> bool:

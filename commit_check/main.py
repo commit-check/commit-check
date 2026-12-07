@@ -217,7 +217,8 @@ def _get_parser() -> argparse.ArgumentParser:
             "  0  every enforced check passed, or --dry-run was given\n"
             "  1  a check failed\n"
             "  2  the run could not start: bad usage, a missing or invalid "
-            "config file, or git cannot read the repository"
+            "config file, a missing commit message file, or git cannot read "
+            "the repository"
         ),
     )
 
@@ -978,6 +979,17 @@ def main() -> int:
                     file=sys.stderr,
                 )
                 return EXIT_CONFIG_ERROR
+
+        if args.commit_msg_file and not os.path.isfile(args.commit_msg_file):
+            # Judging HEAD in its place would answer for a different message.
+            # A message's text given here, not a path, is the usual slip.
+            print(
+                f"Error: no commit message file at {args.commit_msg_file!r}; "
+                "to check a message's text, pipe it in: "
+                "echo '<message>' | commit-check -m",
+                file=sys.stderr,
+            )
+            return EXIT_CONFIG_ERROR
 
         # Load and merge configuration from all sources: CLI > Env > TOML > Defaults.
         # Each setting found not to be in force is printed on stderr and
