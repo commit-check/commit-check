@@ -150,6 +150,21 @@ class ValidationRule:
         return result
 
 
+# The items commit-check ships as defaults for the list settings below. They
+# are known to compile, and checking them anyway costs a real re.compile each
+# (34 with the default config) in every fresh process.
+_DEFAULT_LIST_ITEMS = frozenset(
+    DEFAULT_COMMIT_TYPES + DEFAULT_BRANCH_TYPES + DEFAULT_BRANCH_NAMES
+)
+
+
+def _check_list_items(items: list[str], setting: str) -> None:
+    """Refuse an item of *setting* a user added that is not a valid regex."""
+    for item in items:
+        if item not in _DEFAULT_LIST_ITEMS:
+            _checked_regex(item, setting)
+
+
 def _checked_regex(pattern: str, setting: str) -> str:
     """*pattern*, once it is known to compile.
 
@@ -732,8 +747,7 @@ class RuleBuilder:
             return None
 
         allowed_types = self._get_allowed_commit_types()
-        for commit_type in allowed_types:
-            _checked_regex(commit_type, "[commit] allow_commit_types")
+        _check_list_items(allowed_types, "[commit] allow_commit_types")
         regex = self._build_conventional_commit_regex(allowed_types)
 
         types_str = ", ".join(allowed_types)
@@ -760,10 +774,8 @@ class RuleBuilder:
         allowed_names = self._get_allowed_branch_names()
         # Each item goes into one combined regex, where a broken one would
         # surface as an unnamed error at the first match.
-        for branch_type in allowed_types:
-            _checked_regex(branch_type, "[branch] allow_branch_types")
-        for name in allowed_names:
-            _checked_regex(name, "[branch] allow_branch_names")
+        _check_list_items(allowed_types, "[branch] allow_branch_types")
+        _check_list_items(allowed_names, "[branch] allow_branch_names")
         regex = self._build_conventional_branch_regex(allowed_types, allowed_names)
         strict = self.branch_config.get("require_description_grammar", False)
 
