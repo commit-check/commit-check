@@ -487,6 +487,8 @@ class TestUnknownSettings:
             "require_issue_reference": True,
             "issue_reference_pattern": r"PROJ-\d+",
             "description_min_length": 80,
+            "max_changed_files": 100,
+            "ai_max_changed_files": 30,
         }
         assert unknown_setting_warnings({"pull_request": section}) == []
 

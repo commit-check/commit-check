@@ -19,6 +19,7 @@ from commit_check.engine import (
     BodyLineLengthValidator,
     BodyValidator,
     BranchValidator,
+    ChangedFilesValidator,
     CommitMessageValidator,
     CommitTypeValidator,
     DescriptionLengthValidator,
@@ -5555,6 +5556,148 @@ class TestDescriptionLength:
         result, validator = _description("", description_min_length=1)
         assert result == ValidationResult.FAIL
         assert validator._last_failure["error"].endswith("0 of at least 1 characters")
+
+
+class TestChangedFiles:
+    """CC504: the files a pull request changes, against the caps that apply."""
+
+    @pytest.fixture
+    def repo(self, tmp_path, monkeypatch):
+        """main has a to d; the branch changes a, deletes b, renames c and adds
+        e, and adds t in one commit and removes it in the next: 4 files."""
+        monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
+        monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+        monkeypatch.chdir(tmp_path)
+
+        def git(*args, author="Dev <dev@example.com>"):
+            name, email = author[:-1].split(" <")
+            subprocess.run(
+                ["git", "-c", f"user.name={name}", "-c", f"user.email={email}", *args],
+                check=True,
+                capture_output=True,
+            )
+
+        git("init", "-q", "-b", "main")
+        for name in "abcd":
+            (tmp_path / name).write_text(f"the text of {name}, long enough to rename\n")
+        git("add", ".")
+        git("commit", "-q", "-m", "feat: base")
+        git("checkout", "-q", "-b", "feat/work")
+        (tmp_path / "a").write_text("changed\n")
+        (tmp_path / "e").write_text("new\n")
+        (tmp_path / "t").write_text("for now\n")
+        git("rm", "-q", "b")
+        git("mv", "c", "c2")
+        git("add", ".")
+        git("commit", "-q", "-m", "feat: work")
+        git("rm", "-q", "t")
+        git("commit", "-q", "-m", "fix: drop t")
+        return git
+
+    @staticmethod
+    def _validate(section, pr_range="main...HEAD", config=None):
+        rules = RuleBuilder({"pull_request": section}).build_all_rules()
+        (rule,) = [r for r in rules if r.check == "max_changed_files"]
+        validator = ChangedFilesValidator(rule)
+        validator._suppress_output = True
+        context = ValidationContext(config=config or {}, pr_range=pr_range)
+        return validator.validate(context), validator
+
+    def test_counts_the_net_change(self, repo):
+        result, validator = self._validate({"max_changed_files": 4})
+        assert result == ValidationResult.PASS
+        assert validator._checked_value == "4 files"
+
+        result, validator = self._validate({"max_changed_files": 3})
+        assert result == ValidationResult.FAIL
+        assert validator._last_failure == {
+            "check": "max_changed_files",
+            "value": "4 files",
+            "error": "The pull request changes more than 3 files",
+            "suggest": "Split it into smaller pull requests, or raise "
+            "max_changed_files in the [pull_request] config",
+            "fix": "",
+        }
+
+    def test_one_file(self, repo):
+        assert (
+            self._validate({"max_changed_files": 1}, "HEAD~1...HEAD")[1]._checked_value
+            == "1 file"
+        )
+
+    @pytest.mark.parametrize(
+        ("message", "author"),
+        [
+            ("chore: tidy\n\nCo-authored-by: Claude <noreply@anthropic.com>", None),
+            ("chore: tidy", "openhands <openhands@all-hands.dev>"),
+        ],
+    )
+    def test_the_ai_cap_applies_once_a_commit_is_ai_attributed(
+        self, repo, message, author
+    ):
+        section = {"max_changed_files": 10, "ai_max_changed_files": 2}
+        assert self._validate(section)[0] == ValidationResult.PASS
+        repo(
+            "commit",
+            "-q",
+            "--allow-empty",
+            "-m",
+            message,
+            author=author or "Dev <dev@example.com>",
+        )
+        result, validator = self._validate(section)
+        assert result == ValidationResult.FAIL
+        assert validator._last_failure["error"] == (
+            "AI-assisted pull requests may change at most 2 files"
+        )
+        assert "raise ai_max_changed_files" in validator._last_failure["suggest"]
+
+    def test_the_ai_cap_alone_passes_a_pull_request_without_ai(self, repo):
+        assert self._validate({"ai_max_changed_files": 1})[0] == ValidationResult.PASS
+
+    def test_no_merge_base_skips_with_the_reason(self, repo):
+        repo("checkout", "-q", "--orphan", "other")
+        repo("commit", "-q", "-m", "feat: unrelated")
+        result, validator = self._validate({"max_changed_files": 1}, "main...other")
+        assert result == ValidationResult.SKIP
+        assert validator._skip_reason == (
+            "main and other have no merge base in this clone; fetch its full history"
+        )
+
+    def test_an_ignored_author_skips(self, repo, monkeypatch):
+        monkeypatch.setenv("GIT_AUTHOR_NAME", "Bot")
+        result, _ = self._validate(
+            {"max_changed_files": 1}, config={"commit": {"ignore_authors": ["Bot"]}}
+        )
+        assert result == ValidationResult.SKIP
+
+    def test_a_co_author_of_head_does_not_skip_it(self, repo, monkeypatch):
+        """Only the pull request's author is read: HEAD is not the pull request."""
+        monkeypatch.delenv("GIT_AUTHOR_NAME", raising=False)
+        bot = "dependabot[bot]"
+        repo(
+            "commit",
+            "-q",
+            "--allow-empty",
+            "-m",
+            f"chore: x\n\nCo-authored-by: {bot} <bot@example.com>",
+        )
+        result, _ = self._validate(
+            {"max_changed_files": 1}, config={"commit": {"ignore_authors": [bot]}}
+        )
+        assert result == ValidationResult.FAIL
+
+    def test_diff_settings_leave_no_file_out(self, repo, tmp_path, monkeypatch):
+        """From a subdirectory under diff.relative, and a changed submodule
+        under diff.ignoreSubmodules = all, every file still counts."""
+        repo("config", "diff.relative", "true")
+        repo("config", "diff.ignoreSubmodules", "all")
+        sha = "1" * 40
+        repo("update-index", "--add", "--cacheinfo", f"160000,{sha},module")
+        repo("commit", "-q", "-m", "feat: add a submodule")
+        (tmp_path / "sub").mkdir()
+        monkeypatch.chdir(tmp_path / "sub")
+        assert self._validate({"max_changed_files": 5})[1]._checked_value == "5 files"
 
 
 class TestOwnWords:

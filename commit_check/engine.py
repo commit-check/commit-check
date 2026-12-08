@@ -29,6 +29,7 @@ from commit_check.agent_config import load_settings as load_agent_settings
 from commit_check.ai_signatures import (
     detect_ai_author,
     detect_ai_signatures,
+    has_ai_signature,
 )
 from commit_check.ai_signatures_data import PERSON_TRAILER_KEYS
 from commit_check.fixes import (
@@ -44,6 +45,7 @@ from commit_check.rule_builder import ValidationRule
 from commit_check.util import (
     _print_failure,
     ci_source_commit,
+    count_changed_files,
     fetch_remote_ref,
     fetch_upstream_ref,
     format_size,
@@ -57,6 +59,7 @@ from commit_check.util import (
     get_git_user_identity,
     get_pending_author_identity,
     get_push_commits,
+    get_range_authors_and_messages,
     get_tags_at,
     get_upstream_branch,
     get_upstream_remote_sha,
@@ -182,6 +185,9 @@ class ValidationContext:
     # message (a pull request description or title), so advice must not tell
     # the reader to re-commit.
     not_a_commit: bool = False
+    # Set by --pr-files: the pull request as ``<base>...<head>``, both ends
+    # verified by the CLI to resolve.
+    pr_range: str | None = None
 
     @property
     def piped_value(self) -> str | None:
@@ -2675,6 +2681,60 @@ class IssueReferenceValidator(BaseValidator):
         return ValidationResult.FAIL
 
 
+class ChangedFilesValidator(BaseValidator):
+    """Caps how many files a pull request changes (CC504).
+
+    The rule's value holds both caps, 0 for one that is off. The AI cap
+    applies when a commit in the pull request has an AI signature or an AI
+    author, the same ones CC013 and CC017 find; the smaller cap that applies
+    wins.
+    """
+
+    def validate(self, context: ValidationContext) -> ValidationResult:
+        # The pull request's author is who runs it (GIT_AUTHOR_NAME in CI).
+        # Co-authors are not read: with no description piped they would come
+        # from whatever commit is checked out.
+        ignored = context.config.get("commit", {}).get("ignore_authors", [])
+        author = self._resolve_current_author(context, pending=True) if ignored else ""
+        if author and author in ignored:
+            self._skip_reason = f"author {author} is in [commit].ignore_authors"
+            return ValidationResult.SKIP
+
+        base, _, head = (context.pr_range or "").partition("...")
+        count = count_changed_files(base, head)
+        if count is None:
+            self._skip_reason = (
+                f"{base} and {head} have no merge base in this clone; "
+                "fetch its full history"
+            )
+            return ValidationResult.SKIP
+        self._checked_value = f"{count} file{'' if count == 1 else 's'}"
+
+        caps = self.rule.value
+        limits = []
+        if caps["max_changed_files"]:
+            limits.append((caps["max_changed_files"], "max_changed_files"))
+        # The commits are read only when the AI cap could change the verdict.
+        if count > caps["ai_max_changed_files"] > 0 and any(
+            has_ai_signature(message) or detect_ai_author(name, email)
+            for name, email, message in get_range_authors_and_messages(base, head)
+        ):
+            limits.append((caps["ai_max_changed_files"], "ai_max_changed_files"))
+        cap, setting = min(limits, default=(count, ""))
+        if count <= cap:
+            return ValidationResult.PASS
+        self._print_failure(
+            self._checked_value,
+            error=(
+                f"AI-assisted pull requests may change at most {cap} files"
+                if setting == "ai_max_changed_files"
+                else (self.rule.error or "").format(max_files=cap)
+            ),
+            suggest=(self.rule.suggest or "").format(setting=setting),
+        )
+        return ValidationResult.FAIL
+
+
 #: Checks whose value is the commit message, or its subject line.
 _MESSAGE_CHECKS = frozenset(
     {
@@ -2816,6 +2876,7 @@ class ValidationEngine:
         "ai_declaration": AiDeclarationValidator,
         "issue_reference": IssueReferenceValidator,
         "description_min_length": DescriptionLengthValidator,
+        "max_changed_files": ChangedFilesValidator,
         "tag": TagValidator,
         "file_size": FilesValidator,
         "file_pattern": FilesValidator,
@@ -2867,7 +2928,10 @@ class ValidationEngine:
             result = validator.validate(context)
             blocks.extend(validator._failure_blocks)
             if result == ValidationResult.SKIP:
-                skipped.append(rule.check.replace("_", "-"))
+                reason = validator._skip_reason
+                skipped.append(
+                    rule.check.replace("_", "-") + (f" ({reason})" if reason else "")
+                )
             elif result == ValidationResult.FAIL:
                 if rule.severity == "warn":
                     warned.append(rule.check.replace("_", "-"))

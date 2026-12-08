@@ -2449,6 +2449,7 @@ class TestUnreadableRepository:
             ["-f", "--files-max-size=1MB"],
             ["--no-force-push"],
             ["--rev", "HEAD", "-m"],
+            ["--pr-files", "main...HEAD"],
         ],
     )
     def test_a_check_that_reads_git_exits_two(
@@ -3113,3 +3114,77 @@ class TestBodyMaxLineLength:
         )
         assert rc == 0
         assert "CC018" not in {c.get("rule_id") for c in data["checks"]}
+
+
+class TestPrFiles:
+    """--pr-files counts the files a pull request changes (CC504)."""
+
+    @pytest.fixture
+    def repo(self, tmp_path, monkeypatch, mocker):
+        """main, and a branch that adds two files; a config capping it at 1."""
+        monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
+        monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+        monkeypatch.chdir(tmp_path)
+        mocker.patch("sys.stdin.isatty", return_value=True)
+        git = ["git", "-c", "user.name=Dev", "-c", "user.email=dev@example.com"]
+        subprocess.run([*git, "init", "-q", "-b", "main"], check=True)
+        subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", "a"], check=True)
+        subprocess.run([*git, "checkout", "-q", "-b", "work"], check=True)
+        (tmp_path / "x").write_text("x")
+        (tmp_path / "y").write_text("y")
+        subprocess.run([*git, "add", "x", "y"], check=True)
+        subprocess.run([*git, "commit", "-q", "-m", "b"], check=True)
+        config = tmp_path.parent / "cchk.toml"
+        config.write_text("[pull_request]\nmax_changed_files = 1\n")
+        return str(config)
+
+    def test_the_count_and_the_cap_reach_json(self, repo, monkeypatch, capsys):
+        monkeypatch.setattr(
+            "sys.argv",
+            [CMD, "--pr-files", "main...HEAD", "--config", repo, "--format", "json"],
+        )
+        assert main() == 1
+        (check,) = json.loads(capsys.readouterr().out)["checks"]
+        assert (check["rule_id"], check["value"], check["error"]) == (
+            "CC504",
+            "2 files",
+            "The pull request changes more than 1 files",
+        )
+
+    @pytest.mark.parametrize("value", ["main..HEAD", "main...", "...HEAD"])
+    def test_a_range_not_written_base_dots_head_is_refused(
+        self, repo, monkeypatch, value
+    ):
+        monkeypatch.setattr("sys.argv", [CMD, "--pr-files", value])
+        with pytest.raises(SystemExit) as excinfo:
+            main()
+        assert excinfo.value.code == 2
+
+    def test_an_end_that_does_not_resolve_exits_two(self, repo, monkeypatch, capsys):
+        monkeypatch.setattr("sys.argv", [CMD, "--pr-files", "main...nope"])
+        assert main() == 2
+        assert "--pr-files 'nope' does not resolve" in capsys.readouterr().err
+
+    def test_without_a_cap_it_says_so(self, repo, monkeypatch, capsys, tmp_path):
+        empty = tmp_path.parent / "empty.toml"
+        empty.write_text("")
+        monkeypatch.setattr(
+            "sys.argv", [CMD, "--pr-files", "main...HEAD", "--config", str(empty)]
+        )
+        assert main() == 0
+        assert "neither max_changed_files nor ai_max_changed_files" in (
+            capsys.readouterr().err
+        )
+
+    def test_a_skip_names_its_reason(self, repo, monkeypatch, capsys):
+        with open(repo, "a", encoding="utf-8") as f:
+            f.write('[commit]\nignore_authors = ["Bot"]\n')
+        monkeypatch.setenv("GIT_AUTHOR_NAME", "Bot")
+        monkeypatch.setattr(
+            "sys.argv", [CMD, "--pr-files", "main...HEAD", "--config", repo]
+        )
+        assert main() == 0
+        assert (
+            "⊘ skipped (not validated): max-changed-files "
+            "(author Bot is in [commit].ignore_authors)"
+        ) in capsys.readouterr().err

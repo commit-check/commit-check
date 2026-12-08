@@ -560,6 +560,20 @@ class TestGitLab:
         assert ci.main(["--message=false", "--branch=false"]) == 0
         assert "Merge request description\n  passed" in capfd.readouterr().out
 
+    def test_a_file_cap_counts_the_request_once(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capfd: pytest.CaptureFixture[str],
+    ) -> None:
+        work = gitlab_checkout(Upstream(tmp_path, GOOD), tmp_path, monkeypatch)
+        assert ci.main(["--message=false", "--branch=false"]) == 0
+        assert "Merge request files" not in capfd.readouterr().out
+
+        (work / "cchk.toml").write_text("[pull_request]\nai_max_changed_files = 1\n")
+        assert ci.main(["--message=false", "--branch=false"]) == 0
+        assert "Merge request files\n  passed" in capfd.readouterr().out
+
     def test_a_cut_description_leaves_every_unmet_rule_open(
         self,
         tmp_path: Path,

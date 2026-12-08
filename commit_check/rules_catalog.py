@@ -369,6 +369,15 @@ PULL_REQUEST_RULES = [
         error="The pull request description is shorter than {min_len} characters",
         suggest="Say what the change does and why",
     ),
+    # Built only when [pull_request] max_changed_files or
+    # ai_max_changed_files is above 0. Run by --pr-files, not --pr-body.
+    RuleCatalogEntry(
+        rule_id="CC504",
+        check="max_changed_files",
+        regex=None,
+        error="The pull request changes more than {max_files} files",
+        suggest="Split it into smaller pull requests, or raise {setting} in the [pull_request] config",
+    ),
 ]
 
 # Tag rules
@@ -420,8 +429,10 @@ AI_TEXT_CHECKS: frozenset[str] = frozenset(
 )
 #: What ``--pr-body`` runs: every rule a pull or merge request description
 #: can meet, the AI ones above and the other pull request rules (CC502).
+#: CC504 counts files, not words: ``--pr-files`` runs it.
+PR_FILES_CHECKS: frozenset[str] = frozenset({"max_changed_files"})
 PR_BODY_CHECKS: frozenset[str] = AI_TEXT_CHECKS | frozenset(
-    entry.check for entry in PULL_REQUEST_RULES
+    entry.check for entry in PULL_REQUEST_RULES if entry.check not in PR_FILES_CHECKS
 )
 #: What ``--pr-title`` runs: the ``--message`` rules a one-line pull or merge
 #: request title can meet. A title has no body (CC011, CC018), no trailer to
