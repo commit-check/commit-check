@@ -268,15 +268,21 @@ def _declaration_checkboxes(section: dict[str, Any]) -> list[str]:
     return options
 
 
+def _whole_number(section: dict[str, Any], key: str) -> int:
+    """``[pull_request] <key>``, a whole number; 0 when it is not set."""
+    setting = f"[pull_request] {key}"
+    value = section.get(key, 0)
+    # bool is an int: ``true`` would become a limit of 1.
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ConfigError(
+            f"{setting} must be a whole number, got {value!r}", setting=setting
+        )
+    return value
+
+
 def _description_length_rule(section: dict[str, Any]) -> ValidationRule | None:
     """CC503, when ``[pull_request] description_min_length`` is above 0."""
-    setting = "[pull_request] description_min_length"
-    length = section.get("description_min_length", 0)
-    # bool is an int: ``true`` would become a minimum of 1 character.
-    if isinstance(length, bool) or not isinstance(length, int):
-        raise ConfigError(
-            f"{setting} must be a whole number, got {length!r}", setting=setting
-        )
+    length = _whole_number(section, "description_min_length")
     if length <= 0:
         return None
     catalog_entry = RULES_BY_CHECK["description_min_length"]
@@ -284,6 +290,27 @@ def _description_length_rule(section: dict[str, Any]) -> ValidationRule | None:
         check=catalog_entry.check,
         value=length,
         error=(catalog_entry.error or "").format(min_len=length),
+        suggest=catalog_entry.suggest,
+    )
+
+
+def _max_changed_files_rule(section: dict[str, Any]) -> ValidationRule | None:
+    """CC504, when ``max_changed_files`` or ``ai_max_changed_files`` is above 0.
+
+    The value holds both caps, 0 for one that is off: the AI cap applies only
+    when a commit in the pull request is AI-attributed.
+    """
+    caps = {
+        key: max(_whole_number(section, key), 0)
+        for key in ("max_changed_files", "ai_max_changed_files")
+    }
+    if not any(caps.values()):
+        return None
+    catalog_entry = RULES_BY_CHECK["max_changed_files"]
+    return ValidationRule(
+        check=catalog_entry.check,
+        value=caps,
+        error=catalog_entry.error,
         suggest=catalog_entry.suggest,
     )
 
@@ -603,8 +630,9 @@ class RuleBuilder:
         """Build the pull request rules.
 
         CC501 exists only when ``[pull_request] ai_declaration_checkboxes``
-        names the boxes, CC502 only when ``require_issue_reference`` is true
-        and CC503 only when ``description_min_length`` is above 0; the table
+        names the boxes, CC502 only when ``require_issue_reference`` is true,
+        CC503 only when ``description_min_length`` is above 0 and CC504
+        only when ``max_changed_files`` or ``ai_max_changed_files`` is; the table
         is otherwise the GitHub App's, and its other keys are not read here.
         """
         section = self.config.get("pull_request", {})
@@ -623,7 +651,11 @@ class RuleBuilder:
                     suggest=(catalog_entry.suggest or "").format(options=listed),
                 )
             )
-        for rule in (_issue_reference_rule(section), _description_length_rule(section)):
+        for rule in (
+            _issue_reference_rule(section),
+            _description_length_rule(section),
+            _max_changed_files_rule(section),
+        ):
             if rule:
                 rules.append(rule)
         return rules

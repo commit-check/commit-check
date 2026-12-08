@@ -14,6 +14,7 @@ from commit_check.util import (
     _print_failure,
     ci_source_commit,
     cmd_output,
+    count_changed_files,
     fetch_remote_ref,
     fetch_upstream_ref,
     format_size,
@@ -2039,3 +2040,9 @@ class TestGetPendingAuthorIdentity:
             return_value="Jane Dev <jane@example.com> 1794109093 +0100\n",
         ):
             assert get_pending_author_identity() == ("Jane Dev", "jane@example.com")
+
+
+def test_a_diff_git_cannot_run_is_no_count():
+    """A count of 0 would pass every cap without reading anything."""
+    with patch("commit_check.util._git_stdout", side_effect=["abc123\n", None]):
+        assert count_changed_files("main", "HEAD") is None

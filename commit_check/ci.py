@@ -3,8 +3,8 @@
 GitHub has the Commit Check Action for this. On GitLab CI and Bitbucket
 Pipelines a job runs this command instead: it finds the request from the
 variables the CI system sets, and runs ``commit-check`` on the source branch,
-on the request's title and description, and once for every commit the request
-adds.
+on the request's title and description, on the files it changes when the
+config caps them, and once for every commit the request adds.
 
 Each check is switched on or off by an option named after the Action's input:
 ``--author-email`` or ``--author-email=true`` to run it, ``--message=false``
@@ -236,20 +236,18 @@ def rebase_check_is_on() -> bool:
 DESCRIPTION_CHECKS = frozenset({"issue_reference", "description_min_length"})
 
 
-def description_rules() -> list[ValidationRule] | None:
-    """The rules of :data:`DESCRIPTION_CHECKS` the config turns on.
+def configured_rules() -> list[ValidationRule] | None:
+    """The rules the config builds, or None when it cannot be read.
 
-    None when the config cannot be read: the description is then checked
-    all the same, so commit-check says what is wrong with the config and
-    the job fails, where skipping it could let a job that checks nothing
-    else pass.
+    A check that only the config turns on then runs all the same, so
+    commit-check says what is wrong with the config and the job fails, where
+    skipping it could let a job that checks nothing else pass.
     """
     try:
         config = ConfigMerger.from_all_sources(argparse.Namespace())
-        rules = RuleBuilder(config, []).build_all_rules()
+        return RuleBuilder(config, []).build_all_rules()
     except (OSError, ValueError):
         return None
-    return [rule for rule in rules if rule.check in DESCRIPTION_CHECKS]
 
 
 def unmet_rules(rules: list[ValidationRule], description: str) -> list[str]:
@@ -441,9 +439,16 @@ class Job:
             self.check_branch(request)
         if self.settings["pr-title"]:
             self.check_title(request)
-        rules = description_rules()
-        if self.settings["pr-body-ai-attribution"] or rules is None or rules:
-            self.check_description(request, rules or [])
+        built = configured_rules()
+        rules = [rule for rule in built or [] if rule.check in DESCRIPTION_CHECKS]
+        if self.settings["pr-body-ai-attribution"] or built is None or rules:
+            self.check_description(request, rules)
+        if built is None or any(rule.check == "max_changed_files" for rule in built):
+            # CC504 counts the request's net change, so it runs once, not per commit.
+            self.check(
+                f"{request.noun.capitalize()} files",
+                ["--pr-files", f"{request.base}...{request.head}"],
+            )
         flags = [f"--{name}" for name in COMMIT_CHECKS if self.settings[name]]
         if flags:
             self.check_commits(request, flags)

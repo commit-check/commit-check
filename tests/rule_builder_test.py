@@ -1406,6 +1406,34 @@ class TestDescriptionRules:
         assert exc.value.setting == "[pull_request] description_min_length"
 
 
+class TestMaxChangedFilesRule:
+    """CC504 is built from [pull_request] max_changed_files and ai_max_changed_files."""
+
+    @staticmethod
+    def _rules(section):
+        return [
+            r
+            for r in RuleBuilder({"pull_request": section}).build_all_rules()
+            if r.check == "max_changed_files"
+        ]
+
+    @pytest.mark.parametrize(
+        "section", [{}, {"max_changed_files": 0, "ai_max_changed_files": -1}]
+    )
+    def test_off_by_default_and_at_zero(self, section):
+        assert self._rules(section) == []
+
+    def test_either_cap_builds_it(self):
+        (rule,) = self._rules({"ai_max_changed_files": 30})
+        assert rule.rule_id == "CC504"
+        assert rule.value == {"max_changed_files": 0, "ai_max_changed_files": 30}
+
+    def test_a_cap_that_is_not_a_whole_number_is_a_config_error(self):
+        with pytest.raises(ConfigError, match="must be a whole number") as exc:
+            self._rules({"max_changed_files": "100"})
+        assert exc.value.setting == "[pull_request] max_changed_files"
+
+
 class TestIssueReferenceRule:
     """CC502 is built from [pull_request] require_issue_reference."""
 

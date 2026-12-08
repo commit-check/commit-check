@@ -26,6 +26,7 @@ from commit_check.rules_catalog import (
     FILES_CHECKS,
     MESSAGE_CHECKS,
     PR_BODY_CHECKS,
+    PR_FILES_CHECKS,
     PR_TITLE_CHECKS,
 )
 from commit_check.util import (
@@ -287,6 +288,14 @@ def _get_parser() -> argparse.ArgumentParser:
         "CC016), its AI declaration (CC501), its issue reference (CC502) and its "
         "length (CC503), each when the config turns it on; with --ai-attribution "
         "ignore, the AI rules and the declaration are left out; implies --message",
+    )
+    check_group.add_argument(
+        "--pr-files",
+        metavar="BASE...HEAD",
+        help="check how many files a pull or merge request changes, from the "
+        "merge base of BASE and HEAD to HEAD, against [pull_request] "
+        "max_changed_files and ai_max_changed_files (CC504), e.g. "
+        "--pr-files origin/main...HEAD",
     )
     # The name it shipped with in 2.20.1, kept so existing scripts still work.
     check_group.add_argument(
@@ -866,6 +875,8 @@ def _get_requested_checks(args: argparse.Namespace) -> set[str]:
         requested_checks.add("author_email")
     if args.no_force_push:
         requested_checks.add("no_force_push")
+    if args.pr_files:
+        requested_checks |= PR_FILES_CHECKS
 
     return requested_checks
 
@@ -886,6 +897,14 @@ _UNCONFIGURED_HINTS = (
         (
             "--branch requested but no branch rules are configured "
             "(conventional_branch = false and no require_rebase_target)"
+        ),
+    ),
+    (
+        "pr_files",
+        tuple(PR_FILES_CHECKS),
+        (
+            "--pr-files requested but neither max_changed_files nor "
+            "ai_max_changed_files is set in [pull_request]"
         ),
     ),
 )
@@ -980,6 +999,25 @@ def main() -> int:
                 )
                 return EXIT_CONFIG_ERROR
 
+        if args.pr_files is not None:
+            base, dots, head = args.pr_files.partition("...")
+            if not (base and dots and head):
+                parser.error(
+                    "--pr-files takes the pull request as <base>...<head>, "
+                    "e.g. origin/main...HEAD"
+                )
+            repo_error = git_repository_error()
+            if repo_error:
+                return _report_unreadable_repository(repo_error)
+            for end in (base, head):
+                if not git_rev_parse_verify(end):
+                    print(
+                        f"Error: --pr-files {end!r} does not resolve to a commit "
+                        "in this repository",
+                        file=sys.stderr,
+                    )
+                    return EXIT_CONFIG_ERROR
+
         if args.commit_msg_file and not os.path.isfile(args.commit_msg_file):
             # Judging HEAD in its place would answer for a different message.
             # A message's text given here, not a path, is the usual slip.
@@ -1035,7 +1073,7 @@ def main() -> int:
         built_checks = {rule.check for rule in filtered_rules}
         for requested, checks, hint in _UNCONFIGURED_HINTS:
             if getattr(args, requested) and built_checks.isdisjoint(checks):
-                report_notice(notices, f"--{requested}", hint)
+                report_notice(notices, f"--{requested.replace('_', '-')}", hint)
 
         engine = ValidationEngine(filtered_rules)
 
@@ -1084,6 +1122,7 @@ def main() -> int:
             stdin_is_message=stdin_is_message,
             push_from_pre_commit=push_from_pre_commit,
             not_a_commit=args.ai_attribution_only or args.pr_title or args.pr_body,
+            pr_range=args.pr_files,
         )
 
         # Run validation – choose output mode based on --format

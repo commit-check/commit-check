@@ -423,6 +423,64 @@ def get_commit_files(rev: str = "HEAD") -> list[tuple[str, int]]:
     return files
 
 
+def _git_stdout(*args: str) -> str | None:
+    """What ``git <args>`` prints, or ``None`` when it fails."""
+    result = subprocess.run(
+        ["git", *args],
+        capture_output=True,
+        check=False,
+        encoding="utf-8",
+        errors="replace",
+    )
+    return result.stdout if result.returncode == 0 else None
+
+
+def count_changed_files(base: str, head: str) -> int | None:
+    """How many files *head* changes since its merge base with *base*.
+
+    Counted as a forge's "Files changed" tab counts them: added, changed and
+    deleted files each once, a rename once, a file added and removed again
+    not at all. ``None`` when the two have no merge base in this clone, as
+    when it is too shallow to reach it, or git cannot diff them.
+    """
+    merge_base = _git_stdout("merge-base", "--end-of-options", base, head)
+    if not merge_base:
+        return None
+    paths = _git_stdout(
+        "diff",
+        "--no-ext-diff",
+        "--name-only",
+        "--find-renames",
+        "-z",
+        "--end-of-options",
+        merge_base.strip(),
+        head,
+        "--",
+    )
+    if paths is None:
+        return None
+    return len([p for p in paths.split("\0") if p])
+
+
+def get_range_authors_and_messages(base: str, head: str) -> list[tuple[str, str, str]]:
+    """``(author name, author email, message)`` of each commit in *base*..*head*."""
+    log = _git_stdout(
+        "log",
+        "--no-show-signature",
+        "-z",
+        "--format=%an%x1f%ae%x1f%B",
+        "--end-of-options",
+        f"{base}..{head}",
+        "--",
+    )
+    commits = []
+    for entry in (log or "").split("\0"):
+        if entry:
+            name, email, message = entry.split("\x1f", 2)
+            commits.append((name, email, message))
+    return commits
+
+
 def get_file_text(rev: str, path: str) -> str | None:
     """The contents of *path* as committed in *rev*, or ``None``.
 
@@ -854,6 +912,7 @@ _REJECTED_SUBJECTS = {
     "merge_base": "Branch",
     "tag": "Tag",
     "no_force_push": "Push",
+    "max_changed_files": "Pull request",
 }
 
 #: Detail lines (explanation, suggestion, docs) sit under the failing value,
