@@ -5671,6 +5671,34 @@ class TestChangedFiles:
         )
         assert result == ValidationResult.SKIP
 
+    def test_a_co_author_of_head_does_not_skip_it(self, repo, monkeypatch):
+        """Only the pull request's author is read: HEAD is not the pull request."""
+        monkeypatch.delenv("GIT_AUTHOR_NAME", raising=False)
+        bot = "dependabot[bot]"
+        repo(
+            "commit",
+            "-q",
+            "--allow-empty",
+            "-m",
+            f"chore: x\n\nCo-authored-by: {bot} <bot@example.com>",
+        )
+        result, _ = self._validate(
+            {"max_changed_files": 1}, config={"commit": {"ignore_authors": [bot]}}
+        )
+        assert result == ValidationResult.FAIL
+
+    def test_diff_settings_leave_no_file_out(self, repo, tmp_path, monkeypatch):
+        """From a subdirectory under diff.relative, and a changed submodule
+        under diff.ignoreSubmodules = all, every file still counts."""
+        repo("config", "diff.relative", "true")
+        repo("config", "diff.ignoreSubmodules", "all")
+        sha = "1" * 40
+        repo("update-index", "--add", "--cacheinfo", f"160000,{sha},module")
+        repo("commit", "-q", "-m", "feat: add a submodule")
+        (tmp_path / "sub").mkdir()
+        monkeypatch.chdir(tmp_path / "sub")
+        assert self._validate({"max_changed_files": 5})[1]._checked_value == "5 files"
+
 
 class TestOwnWords:
     """What CC503 counts: the author's words, not the template's layout."""

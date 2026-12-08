@@ -449,6 +449,9 @@ def count_changed_files(base: str, head: str) -> int | None:
     paths = _git_stdout(
         "diff",
         "--no-ext-diff",
+        # diff.relative and diff.ignoreSubmodules would leave files out.
+        "--no-relative",
+        "--ignore-submodules=none",
         "--name-only",
         "--find-renames",
         "-z",

@@ -2691,9 +2691,13 @@ class ChangedFilesValidator(BaseValidator):
     """
 
     def validate(self, context: ValidationContext) -> ValidationResult:
-        # pending: the pull request's author is who runs it (GIT_AUTHOR_NAME
-        # in CI), not the author of whatever commit is checked out.
-        if self._author_in_ignore_list(context, pending=True):
+        # The pull request's author is who runs it (GIT_AUTHOR_NAME in CI).
+        # Co-authors are not read: with no description piped they would come
+        # from whatever commit is checked out.
+        ignored = context.config.get("commit", {}).get("ignore_authors", [])
+        author = self._resolve_current_author(context, pending=True) if ignored else ""
+        if author and author in ignored:
+            self._skip_reason = f"author {author} is in [commit].ignore_authors"
             return ValidationResult.SKIP
 
         base, _, head = (context.pr_range or "").partition("...")
