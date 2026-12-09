@@ -720,33 +720,20 @@ def is_merge_commit(rev: str = "HEAD") -> bool:
         when the revision does not resolve or git cannot run.
     """
     try:
-        lineage = subprocess.run(
-            ["git", "rev-list", "--parents", "-n", "1", rev],
-            capture_output=True,
-            check=False,
-            encoding="utf-8",
-        )
+        lineage = _git_stdout("rev-list", "--parents", "-n", "1", rev)
     except OSError:
         return False
-    if lineage.returncode != 0:
-        return False
     # "<sha> <parent> <parent>..."
-    return len(lineage.stdout.split()) > 2
+    return lineage is not None and len(lineage.split()) > 2
 
 
 def _git_path(name: str) -> str | None:
     """Where git keeps the file *name* of the repository's git directory."""
     try:
-        result = subprocess.run(
-            ["git", "rev-parse", "--git-path", name],
-            capture_output=True,
-            check=False,
-            encoding="utf-8",
-        )
+        path = _git_stdout("rev-parse", "--git-path", name)
     except OSError:
         return None
-    path = result.stdout.strip()
-    return path if result.returncode == 0 and path else None
+    return path.strip() or None if path else None
 
 
 def is_pending_merge_message(path: str) -> bool:
@@ -766,10 +753,7 @@ def is_pending_merge_message(path: str) -> bool:
     merge_head = _git_path("MERGE_HEAD")
     if not merge_head or not os.path.isfile(merge_head):
         return False
-    try:
-        given = os.path.realpath(path)
-    except (OSError, ValueError):
-        return False
+    given = os.path.realpath(path)
     for name in ("MERGE_MSG", "COMMIT_EDITMSG"):
         own = _git_path(name)
         if own and os.path.realpath(own) == given:

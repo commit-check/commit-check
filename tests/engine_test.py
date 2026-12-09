@@ -120,6 +120,37 @@ def _diverged_merge_ref_clone(tmp_path):
     return clone, git
 
 
+def _diverged_topic_repo(path):
+    """A repo whose ``topic`` branch and ``main`` each hold one commit of
+    their own, so merging them makes a commit with two parents.
+
+    Returns a ``git`` runner bound to the repo.
+    """
+
+    def git(*args):
+        subprocess.run(["git", *args], cwd=path, check=True, capture_output=True)
+
+    git("init", "-q", "-b", "main")
+    git("config", "user.name", "Dev")
+    git("config", "user.email", "dev@example.com")
+    empty = ("commit", "-q", "--allow-empty", "-m")
+    git(*empty, "feat: base")
+    git("checkout", "-q", "-b", "topic")
+    git(*empty, "feat: topic work")
+    git("checkout", "-q", "main")
+    git(*empty, "feat: main work")
+    return git
+
+
+def _merge_verdict(value, **context):
+    """CC006's verdict, with merges allowed or not, in the current repo."""
+    validator = CommitTypeValidator(
+        ValidationRule(check="allow_merge_commits", value=value)
+    )
+    validator._suppress_output = True
+    return validator.validate(ValidationContext(**context))
+
+
 def _validate_merge_base(clone, branch="feat/work", target="main"):
     """Run MergeBaseValidator inside ``clone`` as a CI checkout would."""
     cwd = os.getcwd()
@@ -1236,69 +1267,33 @@ class TestCommitTypeValidator:
     def test_a_reworded_merge_is_still_a_merge(self, tmp_path, monkeypatch):
         """A merge's message can be reworded; its parents cannot. The commit
         at HEAD, or named with --rev, is judged by its parents too."""
-        import subprocess as sp
-
-        def git(*args):
-            sp.run(["git", *args], cwd=tmp_path, check=True, capture_output=True)
-
-        git("init", "-q", "-b", "main")
-        git("config", "user.name", "Dev")
-        git("config", "user.email", "dev@example.com")
-        git("commit", "-q", "--allow-empty", "-m", "feat: base")
-        git("checkout", "-q", "-b", "topic")
-        git("commit", "-q", "--allow-empty", "-m", "feat: topic work")
-        git("checkout", "-q", "main")
-        git("commit", "-q", "--allow-empty", "-m", "feat: main work")
+        git = _diverged_topic_repo(tmp_path)
         git("merge", "-q", "--no-ff", "-m", "feat: bring in topic", "topic")
         monkeypatch.chdir(tmp_path)
 
-        def verdict(value, **context):
-            rule = ValidationRule(check="allow_merge_commits", value=value)
-            validator = CommitTypeValidator(rule)
-            validator._suppress_output = True
-            return validator.validate(ValidationContext(**context))
-
-        assert verdict(False) == ValidationResult.FAIL
-        assert verdict(False, rev="HEAD") == ValidationResult.FAIL
-        assert verdict(False, rev="HEAD^1") == ValidationResult.PASS
-        assert verdict(True) == ValidationResult.PASS
+        assert _merge_verdict(False) == ValidationResult.FAIL
+        assert _merge_verdict(False, rev="HEAD") == ValidationResult.FAIL
+        assert _merge_verdict(False, rev="HEAD^1") == ValidationResult.PASS
+        assert _merge_verdict(True) == ValidationResult.PASS
         # Piped text names no commit: only its subject can say.
-        assert (
-            verdict(False, stdin_text="feat: bring in topic") == ValidationResult.PASS
-        )
+        piped = _merge_verdict(False, stdin_text="feat: bring in topic")
+        assert piped == ValidationResult.PASS
 
     def test_a_merge_under_way_is_judged_in_the_commit_msg_hook(
         self, tmp_path, monkeypatch
     ):
         """Before the merge commit exists, git's own message file and
         MERGE_HEAD say that it is one."""
-        import subprocess as sp
-
-        def git(*args):
-            sp.run(["git", *args], cwd=tmp_path, check=True, capture_output=True)
-
-        git("init", "-q", "-b", "main")
-        git("config", "user.name", "Dev")
-        git("config", "user.email", "dev@example.com")
-        git("commit", "-q", "--allow-empty", "-m", "feat: base")
-        git("checkout", "-q", "-b", "topic")
-        git("commit", "-q", "--allow-empty", "-m", "feat: topic work")
-        git("checkout", "-q", "main")
-        git("commit", "-q", "--allow-empty", "-m", "feat: main work")
+        git = _diverged_topic_repo(tmp_path)
         git("merge", "-q", "--no-ff", "--no-commit", "topic")
         (tmp_path / ".git" / "MERGE_MSG").write_text("feat: bring in topic\n")
         other = tmp_path / "message.txt"
         other.write_text("feat: bring in topic\n")
         monkeypatch.chdir(tmp_path)
 
-        def verdict(commit_file):
-            rule = ValidationRule(check="allow_merge_commits", value=False)
-            validator = CommitTypeValidator(rule)
-            validator._suppress_output = True
-            return validator.validate(ValidationContext(commit_file=commit_file))
-
-        assert verdict(".git/MERGE_MSG") == ValidationResult.FAIL
-        assert verdict(str(other)) == ValidationResult.PASS
+        hook = _merge_verdict(False, commit_file=".git/MERGE_MSG")
+        assert hook == ValidationResult.FAIL
+        assert _merge_verdict(False, commit_file=str(other)) == ValidationResult.PASS
 
     @pytest.mark.benchmark
     def test_validate_revert_commit_allowed(self):
