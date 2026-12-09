@@ -32,6 +32,8 @@ from commit_check.util import (
     git_repository_error,
     has_commits,
     hyperlink,
+    is_merge_commit,
+    is_pending_merge_message,
     parse_size,
     print_error_header,
     print_error_message,
@@ -2046,3 +2048,98 @@ def test_a_diff_git_cannot_run_is_no_count():
     """A count of 0 would pass every cap without reading anything."""
     with patch("commit_check.util._git_stdout", side_effect=["abc123\n", None]):
         assert count_changed_files("main", "HEAD") is None
+
+
+def _diverged_repo(path):
+    """A repo whose ``topic`` branch and ``main`` each hold one commit of their own."""
+    _init_git_repo(path, "-b", "main")
+    empty = ("commit", "-q", "--allow-empty", "-m")
+    _run_git(path, *empty, BASE_COMMIT_MSG)
+    _run_git(path, "checkout", "-q", "-b", "topic")
+    _run_git(path, *empty, "feat: topic work")
+    _run_git(path, "checkout", "-q", "main")
+    _run_git(path, *empty, "feat: main work")
+
+
+class TestMergeInGit:
+    """A merge is told by its parents, not by what its message says."""
+
+    # No benchmark marks: each test builds its repo with commits, which a
+    # CodSpeed re-run against the same tmp_path would not repeat cleanly.
+    def test_a_reworded_merge_is_a_merge(self, tmp_path, monkeypatch):
+        _diverged_repo(tmp_path)
+        _run_git(
+            tmp_path, "merge", "-q", "--no-ff", "-m", "feat: bring in topic", "topic"
+        )
+        monkeypatch.chdir(tmp_path)
+        assert is_merge_commit() is True
+        assert is_merge_commit("HEAD") is True
+
+    def test_an_ordinary_commit_is_not(self, tmp_path, monkeypatch):
+        _diverged_repo(tmp_path)
+        _run_git(
+            tmp_path, "merge", "-q", "--no-ff", "-m", "feat: bring in topic", "topic"
+        )
+        monkeypatch.chdir(tmp_path)
+        assert is_merge_commit("HEAD^1") is False
+        assert is_merge_commit("topic") is False
+
+    def test_a_root_commit_is_not(self, tmp_path, monkeypatch):
+        _init_git_repo(tmp_path)
+        _run_git(tmp_path, "commit", "-q", "--allow-empty", "-m", BASE_COMMIT_MSG)
+        monkeypatch.chdir(tmp_path)
+        assert is_merge_commit() is False
+
+    def test_a_revision_that_does_not_resolve_is_not(self, tmp_path, monkeypatch):
+        _init_git_repo(tmp_path)
+        monkeypatch.chdir(tmp_path)
+        assert is_merge_commit("no-such-rev") is False
+
+    def test_git_that_cannot_run_is_no_merge(self):
+        with patch("commit_check.util.subprocess.run", side_effect=OSError):
+            assert is_merge_commit() is False
+            assert is_pending_merge_message(".git/MERGE_MSG") is False
+
+    def test_the_message_of_a_merge_under_way(self, tmp_path, monkeypatch):
+        """git merge hands the hook MERGE_MSG; git commit after a conflict
+        hands it COMMIT_EDITMSG. Both are the merge's message."""
+        _diverged_repo(tmp_path)
+        _run_git(tmp_path, "merge", "-q", "--no-ff", "--no-commit", "topic")
+        (tmp_path / ".git" / "COMMIT_EDITMSG").write_text("fix: resolve\n")
+        monkeypatch.chdir(tmp_path)
+        assert is_pending_merge_message(".git/MERGE_MSG") is True
+        assert is_pending_merge_message(".git/COMMIT_EDITMSG") is True
+        assert is_pending_merge_message(str(tmp_path / ".git" / "MERGE_MSG")) is True
+
+    def test_another_file_during_a_merge_is_not(self, tmp_path, monkeypatch):
+        """A message file from elsewhere says nothing about the merge that
+        happens to be under way."""
+        _diverged_repo(tmp_path)
+        _run_git(tmp_path, "merge", "-q", "--no-ff", "--no-commit", "topic")
+        other = tmp_path / "message.txt"
+        other.write_text("feat: unrelated\n")
+        monkeypatch.chdir(tmp_path)
+        assert is_pending_merge_message(str(other)) is False
+
+    def test_no_merge_under_way(self, tmp_path, monkeypatch):
+        _diverged_repo(tmp_path)
+        (tmp_path / ".git" / "COMMIT_EDITMSG").write_text("feat: work\n")
+        monkeypatch.chdir(tmp_path)
+        assert is_pending_merge_message(".git/COMMIT_EDITMSG") is False
+
+    def test_a_squash_merge_is_not_under_way(self, tmp_path, monkeypatch):
+        """git merge --squash leaves no MERGE_HEAD: the commit has one parent."""
+        _diverged_repo(tmp_path)
+        _run_git(tmp_path, "merge", "-q", "--squash", "topic")
+        (tmp_path / ".git" / "COMMIT_EDITMSG").write_text("feat: squash topic\n")
+        monkeypatch.chdir(tmp_path)
+        assert is_pending_merge_message(".git/COMMIT_EDITMSG") is False
+
+    def test_a_git_dir_with_spaces_in_its_name(self, tmp_path, monkeypatch):
+        """git prints the path and a newline; only the newline is not part of it."""
+        _diverged_repo(tmp_path)
+        _run_git(tmp_path, "merge", "-q", "--no-ff", "--no-commit", "topic")
+        (tmp_path / ".git").rename(tmp_path / " meta")
+        monkeypatch.setenv("GIT_DIR", " meta")
+        monkeypatch.chdir(tmp_path)
+        assert is_pending_merge_message(" meta/MERGE_MSG") is True
