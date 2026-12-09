@@ -707,6 +707,76 @@ def git_rev_parse_verify(rev: str) -> bool:
         return False
 
 
+def is_merge_commit(rev: str = "HEAD") -> bool:
+    """Whether git records the commit at *rev* with more than one parent.
+
+    That is what makes a commit a merge, whatever its message says: a merge
+    whose message was reworded to ``feat: bring in the parser`` still has
+    two parents. A commit whose parents a shallow clone did not fetch lists
+    none, so it reads as no merge, and the subject is all there is to go on.
+
+    :param rev: Revision of the commit, ``HEAD`` by default.
+    :returns: `True` for a merge commit; `False` for any other commit, and
+        when the revision does not resolve or git cannot run.
+    """
+    try:
+        lineage = subprocess.run(
+            ["git", "rev-list", "--parents", "-n", "1", rev],
+            capture_output=True,
+            check=False,
+            encoding="utf-8",
+        )
+    except OSError:
+        return False
+    if lineage.returncode != 0:
+        return False
+    # "<sha> <parent> <parent>..."
+    return len(lineage.stdout.split()) > 2
+
+
+def _git_path(name: str) -> str | None:
+    """Where git keeps the file *name* of the repository's git directory."""
+    try:
+        result = subprocess.run(
+            ["git", "rev-parse", "--git-path", name],
+            capture_output=True,
+            check=False,
+            encoding="utf-8",
+        )
+    except OSError:
+        return None
+    path = result.stdout.strip()
+    return path if result.returncode == 0 and path else None
+
+
+def is_pending_merge_message(path: str) -> bool:
+    """Whether *path* is the message of a merge commit git is making now.
+
+    A commit-msg hook runs before the commit exists, so it has no parents to
+    count. While a merge is under way git keeps ``MERGE_HEAD`` in the git
+    directory, and the hook is handed ``MERGE_MSG`` (``git merge``) or
+    ``COMMIT_EDITMSG`` (``git commit`` after resolving a conflict). Both are
+    asked for: a message file from anywhere else says nothing about the merge
+    that may happen to be under way in the repository.
+
+    :param path: The commit message file the check was given.
+    :returns: `True` when *path* is git's own message file and a merge is in
+        progress, `False` otherwise.
+    """
+    merge_head = _git_path("MERGE_HEAD")
+    if not merge_head or not os.path.isfile(merge_head):
+        return False
+    try:
+        given = os.path.realpath(path)
+    except (OSError, ValueError):
+        return False
+    for name in ("MERGE_MSG", "COMMIT_EDITMSG"):
+        own = _git_path(name)
+        if own and os.path.realpath(own) == given:
+            return True
+    return False
+
+
 def get_commit_info(format_string: str, sha: str = "HEAD") -> str:
     """Get latest commits information
     :param format_string: could be

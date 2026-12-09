@@ -1233,6 +1233,73 @@ class TestCommitTypeValidator:
         expected = ValidationResult.PASS if allowed else ValidationResult.FAIL
         assert result == expected
 
+    def test_a_reworded_merge_is_still_a_merge(self, tmp_path, monkeypatch):
+        """A merge's message can be reworded; its parents cannot. The commit
+        at HEAD, or named with --rev, is judged by its parents too."""
+        import subprocess as sp
+
+        def git(*args):
+            sp.run(["git", *args], cwd=tmp_path, check=True, capture_output=True)
+
+        git("init", "-q", "-b", "main")
+        git("config", "user.name", "Dev")
+        git("config", "user.email", "dev@example.com")
+        git("commit", "-q", "--allow-empty", "-m", "feat: base")
+        git("checkout", "-q", "-b", "topic")
+        git("commit", "-q", "--allow-empty", "-m", "feat: topic work")
+        git("checkout", "-q", "main")
+        git("commit", "-q", "--allow-empty", "-m", "feat: main work")
+        git("merge", "-q", "--no-ff", "-m", "feat: bring in topic", "topic")
+        monkeypatch.chdir(tmp_path)
+
+        def verdict(value, **context):
+            rule = ValidationRule(check="allow_merge_commits", value=value)
+            validator = CommitTypeValidator(rule)
+            validator._suppress_output = True
+            return validator.validate(ValidationContext(**context))
+
+        assert verdict(False) == ValidationResult.FAIL
+        assert verdict(False, rev="HEAD") == ValidationResult.FAIL
+        assert verdict(False, rev="HEAD^1") == ValidationResult.PASS
+        assert verdict(True) == ValidationResult.PASS
+        # Piped text names no commit: only its subject can say.
+        assert (
+            verdict(False, stdin_text="feat: bring in topic") == ValidationResult.PASS
+        )
+
+    def test_a_merge_under_way_is_judged_in_the_commit_msg_hook(
+        self, tmp_path, monkeypatch
+    ):
+        """Before the merge commit exists, git's own message file and
+        MERGE_HEAD say that it is one."""
+        import subprocess as sp
+
+        def git(*args):
+            sp.run(["git", *args], cwd=tmp_path, check=True, capture_output=True)
+
+        git("init", "-q", "-b", "main")
+        git("config", "user.name", "Dev")
+        git("config", "user.email", "dev@example.com")
+        git("commit", "-q", "--allow-empty", "-m", "feat: base")
+        git("checkout", "-q", "-b", "topic")
+        git("commit", "-q", "--allow-empty", "-m", "feat: topic work")
+        git("checkout", "-q", "main")
+        git("commit", "-q", "--allow-empty", "-m", "feat: main work")
+        git("merge", "-q", "--no-ff", "--no-commit", "topic")
+        (tmp_path / ".git" / "MERGE_MSG").write_text("feat: bring in topic\n")
+        other = tmp_path / "message.txt"
+        other.write_text("feat: bring in topic\n")
+        monkeypatch.chdir(tmp_path)
+
+        def verdict(commit_file):
+            rule = ValidationRule(check="allow_merge_commits", value=False)
+            validator = CommitTypeValidator(rule)
+            validator._suppress_output = True
+            return validator.validate(ValidationContext(commit_file=commit_file))
+
+        assert verdict(".git/MERGE_MSG") == ValidationResult.FAIL
+        assert verdict(str(other)) == ValidationResult.PASS
+
     @pytest.mark.benchmark
     def test_validate_revert_commit_allowed(self):
         """Test revert commit validation when allowed."""

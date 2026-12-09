@@ -66,6 +66,8 @@ from commit_check.util import (
     git_merge_base,
     git_rev_parse_verify,
     has_commits,
+    is_merge_commit,
+    is_pending_merge_message,
     print_error_header,
     print_quoted_message,
     read_commit_message_file,
@@ -1788,7 +1790,7 @@ class CommitTypeValidator(BaseValidator):
         self._checked_value = message
 
         # Check if this commit type is allowed based on rule configuration
-        is_allowed = self._is_commit_type_allowed(message)
+        is_allowed = self._is_commit_type_allowed(message, context)
 
         if not is_allowed:
             fix = suggest = None
@@ -1801,12 +1803,14 @@ class CommitTypeValidator(BaseValidator):
 
         return ValidationResult.PASS
 
-    def _is_commit_type_allowed(self, message: str) -> bool:
+    def _is_commit_type_allowed(
+        self, message: str, context: ValidationContext | None = None
+    ) -> bool:
         """Check if the commit type is allowed based on the rule check."""
         check = self.rule.check
 
         if check == "allow_merge_commits":
-            return self._is_merge_commit_allowed(message)
+            return self._is_merge_commit_allowed(message, context)
         elif check == "allow_revert_commits":
             return self._is_revert_commit_allowed(message)
         elif check == "allow_empty_commits":
@@ -1818,13 +1822,36 @@ class CommitTypeValidator(BaseValidator):
 
         return True
 
-    def _is_merge_commit_allowed(self, message: str) -> bool:
+    def _is_merge_commit_allowed(
+        self, message: str, context: ValidationContext | None = None
+    ) -> bool:
         """Check if merge commits are allowed."""
+        # If rule value is True, allow merge commits. If False, reject them.
+        # Allowed is the default, so git is only asked when it matters.
+        if self.rule.value:
+            return True
         # Only the subjects merge tools write: "Merge the parser tables" is
         # the author's own subject, not a merge commit.
-        is_merge = is_merge_subject(message)
-        # If rule value is True, allow merge commits. If False, reject them.
-        return not is_merge or self.rule.value
+        if is_merge_subject(message):
+            return False
+        # A message can be reworded; the parents cannot. A merge whose
+        # message reads "feat: bring in the parser" is still a merge.
+        return not (context is not None and self._is_merge_in_git(context))
+
+    @staticmethod
+    def _is_merge_in_git(context: ValidationContext) -> bool:
+        """Whether git itself says the commit under test is a merge.
+
+        An existing commit is a merge when it has more than one parent. A
+        commit-msg hook runs before the commit exists, so there it is git's
+        own message file while a merge is under way. Piped text names no
+        commit, so only its subject can say.
+        """
+        if context.stdin_text is not None:
+            return False
+        if context.commit_file:
+            return is_pending_merge_message(context.commit_file)
+        return is_merge_commit(context.rev or "HEAD")
 
     def _is_revert_commit_allowed(self, message: str) -> bool:
         """Check if revert commits are allowed."""
