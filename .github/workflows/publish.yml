@@ -29,6 +29,27 @@ jobs:
       with:
         python-version: '3.x'
 
+    # README.md is the description PyPI shows, and PyPI cannot change it
+    # after upload, so its commit-check `rev:` must name this release.
+    - name: Check the README pin
+      if: github.event_name == 'release'
+      run: |
+        status=0
+        found=0
+        while IFS=: read -r line pin; do
+          found=1
+          if [ "$pin" != "rev: $GITHUB_REF_NAME" ]; then
+            echo "::error file=README.md,line=$line::README.md has '$pin', not 'rev: $GITHUB_REF_NAME'. Merge the README pin pull request, then delete this release and its tag and publish it again."
+            status=1
+          fi
+        done < <(grep -n -o 'rev: v[^[:space:]#]*' README.md)
+        if [ "$found" = 0 ]; then
+          echo "::error file=README.md::README.md has no 'rev: v…' pin."
+          status=1
+        fi
+        [ "$status" = 0 ] && echo "README.md pins $GITHUB_REF_NAME."
+        exit $status
+
     - name: Build wheel
       run: |
         # Install dependencies
