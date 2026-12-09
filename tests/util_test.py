@@ -2134,3 +2134,12 @@ class TestMergeInGit:
         (tmp_path / ".git" / "COMMIT_EDITMSG").write_text("feat: squash topic\n")
         monkeypatch.chdir(tmp_path)
         assert is_pending_merge_message(".git/COMMIT_EDITMSG") is False
+
+    def test_a_git_dir_with_spaces_in_its_name(self, tmp_path, monkeypatch):
+        """git prints the path and a newline; only the newline is not part of it."""
+        _diverged_repo(tmp_path)
+        _run_git(tmp_path, "merge", "-q", "--no-ff", "--no-commit", "topic")
+        (tmp_path / ".git").rename(tmp_path / " meta")
+        monkeypatch.setenv("GIT_DIR", " meta")
+        monkeypatch.chdir(tmp_path)
+        assert is_pending_merge_message(" meta/MERGE_MSG") is True

@@ -733,7 +733,7 @@ def _git_path(name: str) -> str | None:
         path = _git_stdout("rev-parse", "--git-path", name)
     except OSError:
         return None
-    return path.strip() or None if path else None
+    return path.removesuffix("\n") or None if path else None
 
 
 def is_pending_merge_message(path: str) -> bool:
