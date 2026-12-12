@@ -1108,8 +1108,11 @@ class TestJsonFormat:
         assert "⚠ unknown setting CCHK_SUBJECT_MAX_LENGHT is ignored" in err
 
     @pytest.mark.benchmark
-    def test_invalid_env_var_exits_2(self, mocker, capsys, monkeypatch, pinned_author):
+    def test_invalid_env_var_exits_2(
+        self, mocker, capsys, monkeypatch, pinned_author, tmp_path
+    ):
         """A value that cannot be parsed is a broken setup, as in the TOML file."""
+        monkeypatch.chdir(tmp_path)
         mocker.patch("sys.stdin.isatty", return_value=False)
         mocker.patch("sys.stdin.read", return_value="feat: add new feature\n")
         monkeypatch.setenv("CCHK_SUBJECT_MAX_LENGTH", "abc")
@@ -1221,7 +1224,7 @@ class TestJsonFormat:
 
     @pytest.mark.benchmark
     def test_json_format_skips_when_head_author_is_ignored(
-        self, mocker, capsys, monkeypatch
+        self, mocker, capsys, monkeypatch, tmp_path
     ):
         """An unconfigured identity falls back to HEAD's author, ignore list and all.
 
@@ -1240,7 +1243,11 @@ class TestJsonFormat:
         mocker.patch("sys.stdin.isatty", return_value=False)
         mocker.patch("sys.stdin.read", return_value="feat: add new feature\n")
 
-        monkeypatch.setattr("sys.argv", [CMD, "-m", "--format", "json"])
+        config = tmp_path / "cchk.toml"
+        config.write_text('[commit]\nignore_authors = ["dependabot[bot]"]\n')
+        monkeypatch.setattr(
+            "sys.argv", [CMD, "-m", "--format", "json", "--config", str(config)]
+        )
         rc = main()
 
         out, _ = capsys.readouterr()
@@ -2507,8 +2514,9 @@ class TestLastResortErrorIsNeverBlank:
         ],
     )
     def test_the_message_or_the_type_is_printed(
-        self, mocker, capsys, monkeypatch, exc, expected
+        self, mocker, capsys, monkeypatch, tmp_path, exc, expected
     ):
+        monkeypatch.chdir(tmp_path)
         mocker.patch("sys.stdin.isatty", return_value=False)
         mocker.patch("sys.stdin.read", return_value="feat: add x\n")
         mocker.patch("commit_check.main.RuleBuilder.build_all_rules", side_effect=exc)
@@ -3016,12 +3024,16 @@ class TestPrTitle:
         assert data["ai_tools"] == ["Claude Code"]
 
     def test_an_empty_title_is_not_read_from_head(
-        self, mocker, capsys, monkeypatch, pinned_author
+        self, mocker, capsys, monkeypatch, pinned_author, tmp_path
     ):
+        config = tmp_path / "cchk.toml"
+        config.write_text("[commit]\nallow_empty_commits = false\n")
         head = mocker.patch(
             "commit_check.engine.get_commit_info", return_value="feat: add x"
         )
-        rc, data = self._run_json(mocker, capsys, monkeypatch, "", "--pr-title")
+        rc, data = self._run_json(
+            mocker, capsys, monkeypatch, "", "--pr-title", "--config", str(config)
+        )
         assert rc == 1
         assert data["checks"][0]["value"] == ""
         head.assert_not_called()
