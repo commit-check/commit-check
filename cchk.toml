@@ -1,24 +1,11 @@
 # Learn more: https://commit-check.com
 
+inherit_from = "github:commit-check/.github:cchk.toml"
+
 [commit]
-# https://www.conventionalcommits.org
-conventional_commits = true
-subject_capitalized = false
-subject_imperative = true
+# A pull request title becomes the squashed subject: hold it to the
+# limit commit-check ships with, not the organization's 100.
 subject_max_length = 80
-subject_min_length = 5
-allow_commit_types = ["feat", "fix", "docs", "style", "refactor", "test", "chore", "ci"]
-allow_merge_commits = true
-allow_revert_commits = true
-allow_empty_commits = false
-allow_fixup_commits = true
-allow_wip_commits = false
-require_body = false
-require_signed_off_by = false
-ignore_authors = ["dependabot[bot]", "copilot[bot]", "pre-commit-ci[bot]", "coderabbitai[bot]"]
 
 [branch]
-# https://conventionalbranch.org
-conventional_branch = false
 require_rebase_target = "main"
-ignore_authors = ["dependabot[bot]", "copilot[bot]", "pre-commit-ci[bot]", "shenxianpeng"]
