@@ -435,6 +435,31 @@ def _git_stdout(*args: str) -> str | None:
     return result.stdout if result.returncode == 0 else None
 
 
+def _pull_request_diff(base: str, head: str, *options: str) -> str | None:
+    """``git diff <options>`` from the merge base of *base* and *head* to *head*.
+
+    ``None`` when the two have no merge base in this clone, as when it is too
+    shallow to reach it, or git cannot diff them.
+    """
+    merge_base = _git_stdout("merge-base", "--end-of-options", base, head)
+    if not merge_base:
+        return None
+    return _git_stdout(
+        "diff",
+        "--no-ext-diff",
+        # diff.relative and diff.ignoreSubmodules would leave files out.
+        "--no-relative",
+        "--ignore-submodules=none",
+        "--find-renames",
+        "-z",
+        *options,
+        "--end-of-options",
+        merge_base.strip(),
+        head,
+        "--",
+    )
+
+
 def count_changed_files(base: str, head: str) -> int | None:
     """How many files *head* changes since its merge base with *base*.
 
@@ -443,26 +468,66 @@ def count_changed_files(base: str, head: str) -> int | None:
     not at all. ``None`` when the two have no merge base in this clone, as
     when it is too shallow to reach it, or git cannot diff them.
     """
-    merge_base = _git_stdout("merge-base", "--end-of-options", base, head)
-    if not merge_base:
-        return None
-    paths = _git_stdout(
-        "diff",
-        "--no-ext-diff",
-        # diff.relative and diff.ignoreSubmodules would leave files out.
-        "--no-relative",
-        "--ignore-submodules=none",
-        "--name-only",
-        "--find-renames",
-        "-z",
-        "--end-of-options",
-        merge_base.strip(),
-        head,
-        "--",
-    )
+    paths = _pull_request_diff(base, head, "--name-only")
     if paths is None:
         return None
     return len([p for p in paths.split("\0") if p])
+
+
+#: Lock files: written by a package manager, not by the author, and often
+#: thousands of lines for a one-line dependency change. CC505 leaves their
+#: lines out, matched by file name in any folder.
+LOCK_FILES = frozenset(
+    {
+        "Cargo.lock",
+        "Gemfile.lock",
+        "Package.resolved",
+        "Pipfile.lock",
+        "Podfile.lock",
+        "bun.lock",
+        "composer.lock",
+        "flake.lock",
+        "go.sum",
+        "gradle.lockfile",
+        "mix.lock",
+        "npm-shrinkwrap.json",
+        "package-lock.json",
+        "packages.lock.json",
+        "pdm.lock",
+        "pnpm-lock.yaml",
+        "poetry.lock",
+        "pubspec.lock",
+        "uv.lock",
+        "yarn.lock",
+    }
+)
+
+
+def count_changed_lines(base: str, head: str) -> int | None:
+    """How many lines *head* adds and removes since its merge base with *base*.
+
+    Each added and each removed line counts once, as a forge's "+ / −" count
+    does, except in :data:`LOCK_FILES`. A binary file, and a file renamed
+    without a change, add none. ``None`` as for :func:`count_changed_files`.
+    """
+    stat = _pull_request_diff(base, head, "--numstat")
+    if stat is None:
+        return None
+    total = 0
+    # With -z a line is "<added>\t<removed>\t<path>\0", or for a rename
+    # "<added>\t<removed>\t\0<old path>\0<new path>\0".
+    fields = iter(stat.split("\0"))
+    for entry in fields:
+        if not entry:
+            continue
+        added, removed, path = entry.split("\t", 2)
+        if not path:
+            next(fields, "")  # the old path
+            path = next(fields, "")
+        if added == "-" or path.rsplit("/", 1)[-1] in LOCK_FILES:
+            continue
+        total += int(added) + int(removed)
+    return total
 
 
 def get_range_authors_and_messages(base: str, head: str) -> list[tuple[str, str, str]]:
@@ -970,6 +1035,7 @@ _REJECTED_SUBJECTS = {
     "tag": "Tag",
     "no_force_push": "Push",
     "max_changed_files": "Pull request",
+    "max_changed_lines": "Pull request",
 }
 
 #: Detail lines (explanation, suggestion, docs) sit under the failing value,

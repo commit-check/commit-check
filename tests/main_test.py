@@ -3163,6 +3163,20 @@ class TestPrFiles:
             "The pull request changes more than 1 files",
         )
 
+    def test_a_line_cap_runs_with_the_file_cap(self, repo, monkeypatch, capsys):
+        with open(repo, "a", encoding="utf-8") as f:
+            f.write("max_changed_lines = 1\n")
+        monkeypatch.setattr(
+            "sys.argv",
+            [CMD, "--pr-files", "main...HEAD", "--config", repo, "--format", "json"],
+        )
+        assert main() == 1
+        checks = json.loads(capsys.readouterr().out)["checks"]
+        assert [(c["rule_id"], c["value"], c["error"]) for c in checks] == [
+            ("CC504", "2 files", "The pull request changes more than 1 files"),
+            ("CC505", "2 lines", "The pull request changes more than 1 lines"),
+        ]
+
     @pytest.mark.parametrize("value", ["main..HEAD", "main...", "...HEAD"])
     def test_a_range_not_written_base_dots_head_is_refused(
         self, repo, monkeypatch, value
@@ -3184,9 +3198,10 @@ class TestPrFiles:
             "sys.argv", [CMD, "--pr-files", "main...HEAD", "--config", str(empty)]
         )
         assert main() == 0
-        assert "neither max_changed_files nor ai_max_changed_files" in (
-            capsys.readouterr().err
-        )
+        assert (
+            "none of max_changed_files, ai_max_changed_files, max_changed_lines "
+            "and ai_max_changed_lines is set"
+        ) in capsys.readouterr().err
 
     def test_a_skip_names_its_reason(self, repo, monkeypatch, capsys):
         with open(repo, "a", encoding="utf-8") as f:

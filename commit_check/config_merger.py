@@ -130,9 +130,10 @@ _UNCHECKED_KEYS = frozenset({"warn", "jira"})
 #: ``require_verified`` is read only by the GitHub App, which has GitHub's
 #: verdict on a commit's signature. ``[pull_request]`` has no defaults: the
 #: rule builder reads ``ai_declaration_checkboxes``, ``require_issue_reference``,
-#: ``issue_reference_pattern``, ``description_min_length``, ``max_changed_files``
-#: and ``ai_max_changed_files``, and the GitHub App the other three, so any
-#: other key in it is read by nothing.
+#: ``issue_reference_pattern``, ``description_min_length``, ``max_changed_files``,
+#: ``ai_max_changed_files``, ``max_changed_lines`` and ``ai_max_changed_lines``,
+#: and the GitHub App the other three, so any other key in it is read by
+#: nothing.
 _OTHER_SETTINGS: dict[str, frozenset[str]] = {
     "commit": frozenset({"require_verified"}),
     "pull_request": frozenset(
@@ -146,6 +147,8 @@ _OTHER_SETTINGS: dict[str, frozenset[str]] = {
             "description_min_length",
             "max_changed_files",
             "ai_max_changed_files",
+            "max_changed_lines",
+            "ai_max_changed_lines",
         }
     ),
 }
