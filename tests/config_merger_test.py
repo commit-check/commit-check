@@ -489,6 +489,8 @@ class TestUnknownSettings:
             "description_min_length": 80,
             "max_changed_files": 100,
             "ai_max_changed_files": 30,
+            "max_changed_lines": 800,
+            "ai_max_changed_lines": 400,
         }
         assert unknown_setting_warnings({"pull_request": section}) == []
 

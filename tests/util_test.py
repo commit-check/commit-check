@@ -15,6 +15,7 @@ from commit_check.util import (
     ci_source_commit,
     cmd_output,
     count_changed_files,
+    count_changed_lines,
     fetch_remote_ref,
     fetch_upstream_ref,
     format_size,
@@ -2044,10 +2045,26 @@ class TestGetPendingAuthorIdentity:
             assert get_pending_author_identity() == ("Jane Dev", "jane@example.com")
 
 
-def test_a_diff_git_cannot_run_is_no_count():
+@pytest.mark.parametrize("count", [count_changed_files, count_changed_lines])
+def test_a_diff_git_cannot_run_is_no_count(count):
     """A count of 0 would pass every cap without reading anything."""
     with patch("commit_check.util._git_stdout", side_effect=["abc123\n", None]):
-        assert count_changed_files("main", "HEAD") is None
+        assert count("main", "HEAD") is None
+
+
+def test_line_count_reads_renames_binaries_and_lock_files():
+    """numstat -z writes a rename's two paths after an empty one."""
+    stat = (
+        "3\t1\tsrc/app.py\0"
+        "0\t0\t\0old.txt\0new.txt\0"
+        "2\t2\t\0lib/a.py\0lib/b.py\0"
+        "-\t-\tlogo.png\0"
+        "900\t400\tweb/package-lock.json\0"
+        "50\t0\tuv.lock\0"
+        "1\t0\tdocs/uv.lock.md\0"
+    )
+    with patch("commit_check.util._git_stdout", side_effect=["abc123\n", stat]):
+        assert count_changed_lines("main", "HEAD") == 4 + 0 + 4 + 1
 
 
 def _diverged_repo(path):

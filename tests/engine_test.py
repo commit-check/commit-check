@@ -20,6 +20,7 @@ from commit_check.engine import (
     BodyValidator,
     BranchValidator,
     ChangedFilesValidator,
+    ChangedLinesValidator,
     CommitMessageValidator,
     CommitTypeValidator,
     DescriptionLengthValidator,
@@ -5620,41 +5621,45 @@ class TestDescriptionLength:
         assert validator._last_failure["error"].endswith("0 of at least 1 characters")
 
 
+def _size_repo(tmp_path, monkeypatch):
+    """main has a to d; the branch changes a, deletes b, renames c and adds
+    e, and adds t in one commit and removes it in the next: 4 files."""
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    monkeypatch.chdir(tmp_path)
+
+    def git(*args, author="Dev <dev@example.com>"):
+        name, email = author[:-1].split(" <")
+        subprocess.run(
+            ["git", "-c", f"user.name={name}", "-c", f"user.email={email}", *args],
+            check=True,
+            capture_output=True,
+        )
+
+    git("init", "-q", "-b", "main")
+    for name in "abcd":
+        (tmp_path / name).write_text(f"the text of {name}, long enough to rename\n")
+    git("add", ".")
+    git("commit", "-q", "-m", "feat: base")
+    git("checkout", "-q", "-b", "feat/work")
+    (tmp_path / "a").write_text("changed\n")
+    (tmp_path / "e").write_text("new\n")
+    (tmp_path / "t").write_text("for now\n")
+    git("rm", "-q", "b")
+    git("mv", "c", "c2")
+    git("add", ".")
+    git("commit", "-q", "-m", "feat: work")
+    git("rm", "-q", "t")
+    git("commit", "-q", "-m", "fix: drop t")
+    return git
+
+
 class TestChangedFiles:
     """CC504: the files a pull request changes, against the caps that apply."""
 
     @pytest.fixture
     def repo(self, tmp_path, monkeypatch):
-        """main has a to d; the branch changes a, deletes b, renames c and adds
-        e, and adds t in one commit and removes it in the next: 4 files."""
-        monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
-        monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
-        monkeypatch.chdir(tmp_path)
-
-        def git(*args, author="Dev <dev@example.com>"):
-            name, email = author[:-1].split(" <")
-            subprocess.run(
-                ["git", "-c", f"user.name={name}", "-c", f"user.email={email}", *args],
-                check=True,
-                capture_output=True,
-            )
-
-        git("init", "-q", "-b", "main")
-        for name in "abcd":
-            (tmp_path / name).write_text(f"the text of {name}, long enough to rename\n")
-        git("add", ".")
-        git("commit", "-q", "-m", "feat: base")
-        git("checkout", "-q", "-b", "feat/work")
-        (tmp_path / "a").write_text("changed\n")
-        (tmp_path / "e").write_text("new\n")
-        (tmp_path / "t").write_text("for now\n")
-        git("rm", "-q", "b")
-        git("mv", "c", "c2")
-        git("add", ".")
-        git("commit", "-q", "-m", "feat: work")
-        git("rm", "-q", "t")
-        git("commit", "-q", "-m", "fix: drop t")
-        return git
+        return _size_repo(tmp_path, monkeypatch)
 
     @staticmethod
     def _validate(section, pr_range="main...HEAD", config=None):
@@ -5760,6 +5765,80 @@ class TestChangedFiles:
         (tmp_path / "sub").mkdir()
         monkeypatch.chdir(tmp_path / "sub")
         assert self._validate({"max_changed_files": 5})[1]._checked_value == "5 files"
+
+
+class TestChangedLines:
+    """CC505: the lines a pull request adds and removes, lock files aside."""
+
+    @pytest.fixture
+    def repo(self, tmp_path, monkeypatch):
+        """The CC504 branch: a changed (2 lines), b deleted (1), c renamed (0),
+        e added (1), t added and removed (0): 4 lines."""
+        return _size_repo(tmp_path, monkeypatch)
+
+    @staticmethod
+    def _validate(section, pr_range="main...HEAD", config=None):
+        rules = RuleBuilder({"pull_request": section}).build_all_rules()
+        (rule,) = [r for r in rules if r.check == "max_changed_lines"]
+        validator = ChangedLinesValidator(rule)
+        validator._suppress_output = True
+        context = ValidationContext(config=config or {}, pr_range=pr_range)
+        return validator.validate(context), validator
+
+    def test_counts_the_net_change(self, repo):
+        result, validator = self._validate({"max_changed_lines": 4})
+        assert result == ValidationResult.PASS
+        assert validator._checked_value == "4 lines"
+
+        result, validator = self._validate({"max_changed_lines": 3})
+        assert result == ValidationResult.FAIL
+        assert validator._last_failure == {
+            "check": "max_changed_lines",
+            "value": "4 lines",
+            "error": "The pull request changes more than 3 lines",
+            "suggest": "Split it into smaller pull requests, or raise "
+            "max_changed_lines in the [pull_request] config",
+            "fix": "",
+        }
+
+    def test_lock_files_and_binary_files_add_no_lines(self, repo, tmp_path):
+        (tmp_path / "web").mkdir()
+        (tmp_path / "web" / "package-lock.json").write_text("{}\n" * 500)
+        (tmp_path / "uv.lock").write_text("x\n" * 500)
+        (tmp_path / "logo.png").write_bytes(b"\x89PNG\0\0" * 100)
+        repo("add", ".")
+        repo("commit", "-q", "-m", "chore: lock")
+        assert self._validate({"max_changed_lines": 4})[0] == ValidationResult.PASS
+
+    def test_one_line(self, repo):
+        assert (
+            self._validate({"max_changed_lines": 1}, "HEAD~1...HEAD")[1]._checked_value
+            == "1 line"
+        )
+
+    def test_the_ai_cap_applies_once_a_commit_is_ai_attributed(self, repo):
+        section = {"max_changed_lines": 100, "ai_max_changed_lines": 2}
+        assert self._validate(section)[0] == ValidationResult.PASS
+        repo(
+            "commit",
+            "-q",
+            "--allow-empty",
+            "-m",
+            "chore: tidy\n\nCo-authored-by: Claude <noreply@anthropic.com>",
+        )
+        result, validator = self._validate(section)
+        assert result == ValidationResult.FAIL
+        assert validator._last_failure["error"] == (
+            "AI-assisted pull requests may change at most 2 lines"
+        )
+        assert "raise ai_max_changed_lines" in validator._last_failure["suggest"]
+
+    def test_no_merge_base_skips_with_the_reason(self, repo):
+        repo("checkout", "-q", "--orphan", "other")
+        repo("commit", "-q", "-m", "feat: unrelated")
+        result, validator = self._validate({"max_changed_lines": 1}, "main...other")
+        assert result == ValidationResult.SKIP
+        assert "have no merge base" in validator._skip_reason
 
 
 class TestOwnWords:

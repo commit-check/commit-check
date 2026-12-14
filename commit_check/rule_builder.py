@@ -294,19 +294,17 @@ def _description_length_rule(section: dict[str, Any]) -> ValidationRule | None:
     )
 
 
-def _max_changed_files_rule(section: dict[str, Any]) -> ValidationRule | None:
-    """CC504, when ``max_changed_files`` or ``ai_max_changed_files`` is above 0.
+def _size_cap_rule(section: dict[str, Any], check: str) -> ValidationRule | None:
+    """CC504 or CC505, when ``<check>`` or ``ai_<check>`` is above 0.
 
-    The value holds both caps, 0 for one that is off: the AI cap applies only
-    when a commit in the pull request is AI-attributed.
+    *check* is ``max_changed_files`` or ``max_changed_lines``. The value holds
+    both caps, 0 for one that is off: the AI cap applies only when a commit in
+    the pull request is AI-attributed.
     """
-    caps = {
-        key: max(_whole_number(section, key), 0)
-        for key in ("max_changed_files", "ai_max_changed_files")
-    }
+    caps = {key: max(_whole_number(section, key), 0) for key in (check, f"ai_{check}")}
     if not any(caps.values()):
         return None
-    catalog_entry = RULES_BY_CHECK["max_changed_files"]
+    catalog_entry = RULES_BY_CHECK[check]
     return ValidationRule(
         check=catalog_entry.check,
         value=caps,
@@ -631,8 +629,9 @@ class RuleBuilder:
 
         CC501 exists only when ``[pull_request] ai_declaration_checkboxes``
         names the boxes, CC502 only when ``require_issue_reference`` is true,
-        CC503 only when ``description_min_length`` is above 0 and CC504
-        only when ``max_changed_files`` or ``ai_max_changed_files`` is; the table
+        CC503 only when ``description_min_length`` is above 0, CC504
+        only when ``max_changed_files`` or ``ai_max_changed_files`` is and
+        CC505 only when ``max_changed_lines`` or ``ai_max_changed_lines`` is; the table
         is otherwise the GitHub App's, and its other keys are not read here.
         """
         section = self.config.get("pull_request", {})
@@ -654,7 +653,8 @@ class RuleBuilder:
         for rule in (
             _issue_reference_rule(section),
             _description_length_rule(section),
-            _max_changed_files_rule(section),
+            _size_cap_rule(section, "max_changed_files"),
+            _size_cap_rule(section, "max_changed_lines"),
         ):
             if rule:
                 rules.append(rule)

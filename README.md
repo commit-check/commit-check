@@ -90,7 +90,7 @@ The same `cchk.toml` drives all of them:
 | AI declaration — the pull request description ticks one of the template's boxes | `--pr-body` `--ai-attribution-only` | CC501 |
 | Issue reference — the pull request description names the issue it is for | `--pr-body` | CC502 |
 | Description length — the pull request description says enough in the author's own words | `--pr-body` | CC503 |
-| Pull request size — how many files it changes, with a stricter cap when AI helped | `--pr-files` | CC504 |
+| Pull request size — how many files and lines it changes, with stricter caps when AI helped | `--pr-files` | CC504–CC505 |
 | Pull or merge request title — the message rules a one-line title can meet | `--pr-title` | CC001–CC010, CC013–CC016 |
 
 Every rule, with examples: [commit-check.com/rules](https://commit-check.com/rules/)
@@ -165,6 +165,8 @@ Priority: CLI > env > TOML > default. Booleans accept `true/false`, `yes/no`,
 | `pull_request.description_min_length` | `0` (off) | — | — | A description checked with `--pr-body` must have at least this many characters of the author's own words (CC503). HTML comments, headings, task-list lines, rules (`---`) and empty bullets do not count, so an untouched template fails |
 | `pull_request.max_changed_files` | `0` (off) | — | — | A pull request checked with `--pr-files <base>...<head>` may change at most this many files (CC504), counted as the "Files changed" tab counts them: a rename once, a file added and removed again not at all. `commit-check-ci` runs it once per request |
 | `pull_request.ai_max_changed_files` | `0` (off) | — | — | A stricter cap for a pull request with an AI-attributed commit, one with an AI trailer (CC013) or an AI author (CC017). The smaller cap that applies wins (CC504) |
+| `pull_request.max_changed_lines` | `0` (off) | — | — | A pull request checked with `--pr-files <base>...<head>` may add and remove at most this many lines in all (CC505). Lock files such as `package-lock.json`, `uv.lock` and `Cargo.lock` do not count, nor do binary files. `commit-check-ci` runs it once per request |
+| `pull_request.ai_max_changed_lines` | `0` (off) | — | — | A stricter line cap for a pull request with an AI-attributed commit, as for `ai_max_changed_files`. The smaller cap that applies wins (CC505) |
 
 Output and appearance are per-run flags, not configuration: `--format json`,
 `--no-banner`, `--compact`, `--dry-run`, `--rev`, `--config`. Color follows

@@ -292,10 +292,11 @@ def _get_parser() -> argparse.ArgumentParser:
     check_group.add_argument(
         "--pr-files",
         metavar="BASE...HEAD",
-        help="check how many files a pull or merge request changes, from the "
-        "merge base of BASE and HEAD to HEAD, against [pull_request] "
-        "max_changed_files and ai_max_changed_files (CC504), e.g. "
-        "--pr-files origin/main...HEAD",
+        help="check how many files and lines a pull or merge request changes, "
+        "from the merge base of BASE and HEAD to HEAD, against [pull_request] "
+        "max_changed_files and ai_max_changed_files (CC504) and "
+        "max_changed_lines and ai_max_changed_lines (CC505), each when the "
+        "config sets it, e.g. --pr-files origin/main...HEAD",
     )
     # The name it shipped with in 2.20.1, kept so existing scripts still work.
     check_group.add_argument(
@@ -903,8 +904,9 @@ _UNCONFIGURED_HINTS = (
         "pr_files",
         tuple(PR_FILES_CHECKS),
         (
-            "--pr-files requested but neither max_changed_files nor "
-            "ai_max_changed_files is set in [pull_request]"
+            "--pr-files requested but none of max_changed_files, "
+            "ai_max_changed_files, max_changed_lines and ai_max_changed_lines "
+            "is set in [pull_request]"
         ),
     ),
 )

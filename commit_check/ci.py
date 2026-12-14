@@ -3,8 +3,8 @@
 GitHub has the Commit Check Action for this. On GitLab CI and Bitbucket
 Pipelines a job runs this command instead: it finds the request from the
 variables the CI system sets, and runs ``commit-check`` on the source branch,
-on the request's title and description, on the files it changes when the
-config caps them, and once for every commit the request adds.
+on the request's title and description, on the files and lines it changes
+when the config caps them, and once for every commit the request adds.
 
 Each check is switched on or off by an option named after the Action's input:
 ``--author-email`` or ``--author-email=true`` to run it, ``--message=false``
@@ -30,7 +30,7 @@ from .config_merger import ConfigMerger
 from .engine import ValidationContext, ValidationEngine, ValidationResult
 from .main import _VersionAction
 from .rule_builder import RuleBuilder, ValidationRule
-from .rules_catalog import RULES_BY_CHECK
+from .rules_catalog import PR_FILES_CHECKS, RULES_BY_CHECK
 
 # Option name -> on by default. The names are the Action's input names.
 CHECKS: dict[str, bool] = {
@@ -443,8 +443,9 @@ class Job:
         rules = [rule for rule in built or [] if rule.check in DESCRIPTION_CHECKS]
         if self.settings["pr-body-ai-attribution"] or built is None or rules:
             self.check_description(request, rules)
-        if built is None or any(rule.check == "max_changed_files" for rule in built):
-            # CC504 counts the request's net change, so it runs once, not per commit.
+        if built is None or any(rule.check in PR_FILES_CHECKS for rule in built):
+            # CC504 and CC505 count the request's net change, so they run
+            # once, not per commit.
             self.check(
                 f"{request.noun.capitalize()} files",
                 ["--pr-files", f"{request.base}...{request.head}"],

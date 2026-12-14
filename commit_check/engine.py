@@ -9,7 +9,7 @@ import subprocess
 import sys
 import unicodedata
 from abc import ABC, abstractmethod
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from enum import IntEnum
 from fnmatch import fnmatchcase
@@ -46,6 +46,7 @@ from commit_check.util import (
     _print_failure,
     ci_source_commit,
     count_changed_files,
+    count_changed_lines,
     fetch_remote_ref,
     fetch_upstream_ref,
     format_size,
@@ -2708,14 +2709,21 @@ class IssueReferenceValidator(BaseValidator):
         return ValidationResult.FAIL
 
 
-class ChangedFilesValidator(BaseValidator):
-    """Caps how many files a pull request changes (CC504).
+class _PullRequestSizeValidator(BaseValidator):
+    """Caps how big a pull request is: CC504 in files, CC505 in lines.
 
-    The rule's value holds both caps, 0 for one that is off. The AI cap
-    applies when a commit in the pull request has an AI signature or an AI
-    author, the same ones CC013 and CC017 find; the smaller cap that applies
-    wins.
+    The rule's value holds both caps, keyed by the check's name and by it
+    with ``ai_`` in front, 0 for one that is off. The AI cap applies when a
+    commit in the pull request has an AI signature or an AI author, the same
+    ones CC013 and CC017 find; the smaller cap that applies wins.
     """
+
+    #: What is counted, singular, as it reads in the output.
+    unit = ""
+
+    #: Counts it from the merge base of base and head to head; ``None`` when
+    #: there is no merge base in this clone.
+    _count: Callable[[str, str], int | None]
 
     def validate(self, context: ValidationContext) -> ValidationResult:
         # The pull request's author is who runs it (GIT_AUTHOR_NAME in CI).
@@ -2728,38 +2736,56 @@ class ChangedFilesValidator(BaseValidator):
             return ValidationResult.SKIP
 
         base, _, head = (context.pr_range or "").partition("...")
-        count = count_changed_files(base, head)
+        count = self._count(base, head)
         if count is None:
             self._skip_reason = (
                 f"{base} and {head} have no merge base in this clone; "
                 "fetch its full history"
             )
             return ValidationResult.SKIP
-        self._checked_value = f"{count} file{'' if count == 1 else 's'}"
+        self._checked_value = f"{count} {self.unit}{'' if count == 1 else 's'}"
 
+        check = self.rule.check
         caps = self.rule.value
         limits = []
-        if caps["max_changed_files"]:
-            limits.append((caps["max_changed_files"], "max_changed_files"))
+        if caps[check]:
+            limits.append((caps[check], check))
         # The commits are read only when the AI cap could change the verdict.
-        if count > caps["ai_max_changed_files"] > 0 and any(
+        if count > caps[f"ai_{check}"] > 0 and any(
             has_ai_signature(message) or detect_ai_author(name, email)
             for name, email, message in get_range_authors_and_messages(base, head)
         ):
-            limits.append((caps["ai_max_changed_files"], "ai_max_changed_files"))
+            limits.append((caps[f"ai_{check}"], f"ai_{check}"))
         cap, setting = min(limits, default=(count, ""))
         if count <= cap:
             return ValidationResult.PASS
         self._print_failure(
             self._checked_value,
             error=(
-                f"AI-assisted pull requests may change at most {cap} files"
-                if setting == "ai_max_changed_files"
-                else (self.rule.error or "").format(max_files=cap)
+                f"AI-assisted pull requests may change at most {cap} {self.unit}s"
+                if setting.startswith("ai_")
+                else (self.rule.error or "").format(**{f"max_{self.unit}s": cap})
             ),
             suggest=(self.rule.suggest or "").format(setting=setting),
         )
         return ValidationResult.FAIL
+
+
+class ChangedFilesValidator(_PullRequestSizeValidator):
+    """Caps how many files a pull request changes (CC504)."""
+
+    unit = "file"
+    _count = staticmethod(count_changed_files)
+
+
+class ChangedLinesValidator(_PullRequestSizeValidator):
+    """Caps how many lines a pull request adds and removes (CC505).
+
+    Lock files are left out: see :data:`commit_check.util.LOCK_FILES`.
+    """
+
+    unit = "line"
+    _count = staticmethod(count_changed_lines)
 
 
 #: Checks whose value is the commit message, or its subject line.
@@ -2904,6 +2930,7 @@ class ValidationEngine:
         "issue_reference": IssueReferenceValidator,
         "description_min_length": DescriptionLengthValidator,
         "max_changed_files": ChangedFilesValidator,
+        "max_changed_lines": ChangedLinesValidator,
         "tag": TagValidator,
         "file_size": FilesValidator,
         "file_pattern": FilesValidator,

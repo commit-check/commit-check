@@ -163,10 +163,10 @@ class TestCheckGroups:
 
     def test_pull_request_rules_run_on_descriptions_only(self):
         """CC501 to CC503 read a description, which a commit message is not;
-        CC504 counts files, under --pr-files."""
+        CC504 and CC505 count files and lines, under --pr-files."""
         checks = {entry.check for entry in PULL_REQUEST_RULES}
         assert checks - PR_FILES_CHECKS <= PR_BODY_CHECKS
-        assert PR_FILES_CHECKS == {"max_changed_files"} <= checks
+        assert PR_FILES_CHECKS == {"max_changed_files", "max_changed_lines"} <= checks
         assert PR_FILES_CHECKS.isdisjoint(PR_BODY_CHECKS)
         assert checks.isdisjoint(MESSAGE_CHECKS)
 

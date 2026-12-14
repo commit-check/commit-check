@@ -378,6 +378,15 @@ PULL_REQUEST_RULES = [
         error="The pull request changes more than {max_files} files",
         suggest="Split it into smaller pull requests, or raise {setting} in the [pull_request] config",
     ),
+    # Built only when [pull_request] max_changed_lines or
+    # ai_max_changed_lines is above 0. Run by --pr-files, with CC504.
+    RuleCatalogEntry(
+        rule_id="CC505",
+        check="max_changed_lines",
+        regex=None,
+        error="The pull request changes more than {max_lines} lines",
+        suggest="Split it into smaller pull requests, or raise {setting} in the [pull_request] config",
+    ),
 ]
 
 # Tag rules
@@ -429,8 +438,8 @@ AI_TEXT_CHECKS: frozenset[str] = frozenset(
 )
 #: What ``--pr-body`` runs: every rule a pull or merge request description
 #: can meet, the AI ones above and the other pull request rules (CC502).
-#: CC504 counts files, not words: ``--pr-files`` runs it.
-PR_FILES_CHECKS: frozenset[str] = frozenset({"max_changed_files"})
+#: CC504 and CC505 count files and lines, not words: ``--pr-files`` runs them.
+PR_FILES_CHECKS: frozenset[str] = frozenset({"max_changed_files", "max_changed_lines"})
 PR_BODY_CHECKS: frozenset[str] = AI_TEXT_CHECKS | frozenset(
     entry.check for entry in PULL_REQUEST_RULES if entry.check not in PR_FILES_CHECKS
 )
