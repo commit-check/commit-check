@@ -1115,7 +1115,17 @@ class RuleBuilder:
         # is the specification's third trunk branch, beside main and master.
         # gh-readonly-queue/<base>/pr-<N>-<sha> is the branch GitHub's merge
         # queue creates and runs merge_group checks on; nobody names it.
-        names_pattern = "master|main|develop|HEAD|PR-.+|gh-readonly-queue/.+"
+        # The rest are the branches release bots open their pull requests
+        # from, under names their users cannot change without configuring
+        # the bot: release-please (release-please--branches--<base>, with
+        # --components--<name> in a monorepo), Changesets
+        # (changeset-release/<base>), pre-commit.ci's autoupdate and
+        # peter-evans/create-pull-request (create-pull-request/patch).
+        names_pattern = (
+            "master|main|develop|HEAD|PR-.+|gh-readonly-queue/.+"
+            "|release-please--branches--.+|changeset-release/.+"
+            "|pre-commit-ci-update-config|create-pull-request/.+"
+        )
         if allowed_names:
             names_pattern += "|" + "|".join(allowed_names)
         description_pattern = (
