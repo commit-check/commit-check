@@ -4085,6 +4085,39 @@ class TestAiAttributionValidator:
             "fix": "feat: add feature",
         }
 
+    def test_forbid_points_a_disclosure_elsewhere(self):
+        """Removing an Assisted-by line must not read as hiding AI use."""
+        rule = ValidationRule(check="ai_attribution", value="forbid")
+        validator = AiAttributionValidator(rule)
+        validator._suppress_output = True
+        context = ValidationContext(
+            stdin_text="feat: add feature\n\nAssisted-by: Claude Code"
+        )
+        assert validator.validate(context) == ValidationResult.FAIL
+        assert validator._last_failure is not None
+        assert validator._last_failure["suggest"] == (
+            "This project does not accept AI attribution in commit messages. "
+            "Remove the AI trailer lines and re-commit. "
+            'The "Assisted-by:" line counts too; if the project asks you to '
+            "disclose AI use, do so where its contributing guide says, such as "
+            "the pull request description."
+        )
+        assert validator._last_failure["fix"] == "feat: add feature"
+
+    def test_forbid_on_a_description_keeps_the_short_advice(self):
+        """A pull request description is where the guide would send them."""
+        rule = ValidationRule(check="ai_attribution", value="forbid")
+        validator = AiAttributionValidator(rule)
+        validator._suppress_output = True
+        context = ValidationContext(
+            stdin_text="Adds a feature.\n\nAssisted-by: Claude Code", not_a_commit=True
+        )
+        assert validator.validate(context) == ValidationResult.FAIL
+        assert validator._last_failure is not None
+        assert validator._last_failure["suggest"] == (
+            "This project does not accept AI attribution. Remove the AI lines."
+        )
+
     def test_a_fix_for_a_revision_is_a_whole_message(self):
         """The scan reads the whole commit, so the fix keeps its subject.
 

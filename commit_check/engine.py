@@ -31,7 +31,7 @@ from commit_check.ai_signatures import (
     detect_ai_signatures,
     has_ai_signature,
 )
-from commit_check.ai_signatures_data import PERSON_TRAILER_KEYS
+from commit_check.ai_signatures_data import PERSON_TRAILER_KEYS, ROLE_DISCLOSURE
 from commit_check.fixes import (
     fix_branch_type,
     fix_conventional_header,
@@ -1986,6 +1986,18 @@ class AiAttributionValidator(BaseValidator):
                 "This project does not accept AI attribution in commit messages. "
                 + action
             )
+            disclosures = [
+                s["trailer"] for s in signatures if s["role"] == ROLE_DISCLOSURE
+            ]
+            if disclosures:
+                # A disclosure trailer is the author being honest about AI
+                # help, which many projects ask for, only not in a commit
+                # message. "Remove it" alone reads as "hide it".
+                suggest += (
+                    f' The "{disclosures[0]}:" line counts too; if the project'
+                    " asks you to disclose AI use, do so where its contributing"
+                    " guide says, such as the pull request description."
+                )
         self._print_failure(
             _tools(signatures),
             error=f"AI attribution is forbidden in this project — detected: {_tools(signatures)}",
