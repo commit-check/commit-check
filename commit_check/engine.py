@@ -1992,11 +1992,11 @@ class AiAttributionValidator(BaseValidator):
             if disclosures:
                 # A disclosure trailer is the author being honest about AI
                 # help, which many projects ask for, only not in a commit
-                # message. "Remove it" alone reads as "hide it".
-                suggest += (
-                    f' The "{disclosures[0]}:" line counts too; if the project'
-                    " asks you to disclose AI use, do so where its contributing"
-                    " guide says, such as the pull request description."
+                # message. "Remove it" alone reads as "hide it". Kept to one
+                # line: the error above already says what the project forbids.
+                suggest = (
+                    "Remove the AI lines and re-commit; disclose AI use where"
+                    " the contributing guide says, e.g. the PR description."
                 )
         self._print_failure(
             _tools(signatures),
@@ -2207,10 +2207,8 @@ class AiAuthorValidator(BaseValidator):
             # author.name and author.email outrank user.name and user.email,
             # so a tool named there survives setting the user.* pair alone.
             suggest = (
-                "Commit as yourself: set git config user.name and user.email "
-                "to your own, and unset author.name, author.email, "
-                "GIT_AUTHOR_NAME and GIT_AUTHOR_EMAIL if a tool set them; a "
-                "commit that already exists then needs "
+                "Commit as yourself: set user.name and user.email, unset "
+                "author.* and GIT_AUTHOR_*; an existing commit needs "
                 "git commit --amend --reset-author"
             )
         else:

@@ -4096,11 +4096,8 @@ class TestAiAttributionValidator:
         assert validator.validate(context) == ValidationResult.FAIL
         assert validator._last_failure is not None
         assert validator._last_failure["suggest"] == (
-            "This project does not accept AI attribution in commit messages. "
-            "Remove the AI trailer lines and re-commit. "
-            'The "Assisted-by:" line counts too; if the project asks you to '
-            "disclose AI use, do so where its contributing guide says, such as "
-            "the pull request description."
+            "Remove the AI lines and re-commit; disclose AI use where the "
+            "contributing guide says, e.g. the PR description."
         )
         assert validator._last_failure["fix"] == "feat: add feature"
 
@@ -4260,10 +4257,8 @@ class TestAiAuthorValidator:
         ):
             _result, validator, _ = self._run(self.JULES, context=context)
         assert validator._last_failure["suggest"] == (
-            "Commit as yourself: set git config user.name and user.email "
-            "to your own, and unset author.name, author.email, "
-            "GIT_AUTHOR_NAME and GIT_AUTHOR_EMAIL if a tool set them; a "
-            "commit that already exists then needs "
+            "Commit as yourself: set user.name and user.email, unset "
+            "author.* and GIT_AUTHOR_*; an existing commit needs "
             "git commit --amend --reset-author"
         )
 
