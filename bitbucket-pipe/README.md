@@ -27,7 +27,7 @@ Add the following snippet to the script section of your `bitbucket-pipelines.yml
 | BRANCH | Check the name of the source branch. Default: `true`. |
 | AUTHOR_NAME | Check the author name of every commit. Default: `false`. |
 | AUTHOR_EMAIL | Check the author email of every commit. Default: `false`. |
-| FILES | Check the files every commit changes against the `[files]` rules. Default: `false`. |
+| FILES | Check the files every commit changes against the `[files]` and `[agent]` rules. Default: `false`. |
 | PR_TITLE | Check the pull request title against the commit message rules. Needs `BITBUCKET_ACCESS_TOKEN`. Default: `false`. |
 | PR_BODY_AI_ATTRIBUTION | Check the pull request description against the AI attribution rules. Needs `BITBUCKET_ACCESS_TOKEN`. Default: `false`. |
 | BITBUCKET_ACCESS_TOKEN | An access token with the **Pull requests: Read** scope. Bitbucket does not pass a pull request's title or description to the step, so the pipe reads them from the Bitbucket API. Only needed for `PR_TITLE`, `PR_BODY_AI_ATTRIBUTION` and the `[pull_request]` description rules (CC502 and CC503) in `cchk.toml`. |
@@ -35,6 +35,8 @@ Add the following snippet to the script section of your `bitbucket-pipelines.yml
 ## Details
 
 In a pull request pipeline the pipe checks the source branch once and every commit the pull request adds, one by one, oldest first. Each check prints its own result, and the step fails when any of them fails.
+
+When `cchk.toml` turns them on under `[pull_request]`, it also checks the description for an issue reference and enough text (CC502, CC503), without `PR_BODY_AI_ATTRIBUTION`, and counts the files and lines the pull request changes against the size caps (CC504, CC505), once per pull request. The description rules read the pull request through `BITBUCKET_ACCESS_TOKEN`; the size caps read the clone.
 
 - The rules come from `cchk.toml` or `commit-check.toml`, at the root of your repository or in `.github/`. Without one, Commit Check's defaults apply: [Conventional Commits](https://www.conventionalcommits.org/) messages and [Conventional Branch](https://conventionalbranch.org/) names. See the [configuration reference](https://commit-check.com/configuration/).
 - A setting can also come from a `CCHK_` variable, such as `CCHK_SUBJECT_MAX_LENGTH: '72'`, passed under `variables` like any other.

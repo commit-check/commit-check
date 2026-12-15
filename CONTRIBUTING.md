@@ -48,13 +48,16 @@ commit_check/
 ├── api.py               # Public Python API (validate_message, validate_branch, ...) without a subprocess
 ├── ci.py                # commit-check-ci: checks a whole merge or pull request on GitLab CI and Bitbucket Pipelines
 ├── config.py            # TOML file loading (stdlib tomllib), inherit_from, deep_merge
+├── _https.py            # HTTPS-only opener for an inherit_from URL, imported only when one is used
 ├── config_merger.py     # ConfigMerger: merges CLI → Env → TOML → Defaults
 ├── rule_builder.py      # RuleBuilder: creates ValidationRule objects from config + catalog
-├── rules_catalog.py     # Catalog of all rules (COMMIT_RULES, BRANCH_RULES, PUSH_RULES, FILES_RULES, TAG_RULES)
+├── rules_catalog.py     # Catalog of all rules (COMMIT_RULES, BRANCH_RULES, PUSH_RULES, FILES_RULES, AGENT_CONFIG_RULES, PULL_REQUEST_RULES, TAG_RULES)
 ├── engine.py            # ValidationEngine, BaseValidator ABC, ValidationContext, ValidationResult
 ├── fixes.py             # Suggested fixes printed with a failure (header, case, WIP, sign-off, branch type)
 ├── ai_signatures.py     # detect_ai_signatures / has_ai_signature for the ai_attribution rule
 ├── ai_signatures_data.py # Registry of known AI tool signatures (pure data)
+├── agent_config.py      # The agent config rules (CC601-CC604): reads agent_configs.toml and matches the files a commit changes
+├── agent_configs.toml   # Per agent: the config files it reads and the risky settings in them (data)
 ├── ai_policy.py         # The "disclose" policy: reads a message's AI signatures against the accepted trailers and names the corrected message
 ├── imperatives.py       # IMPERATIVES / NON_IMPERATIVE_LOOKALIKES sets used by the -s stem test in CC003 (not an allow-list)
 └── util.py              # Git operations, output formatting (_print_failure)
@@ -73,12 +76,21 @@ BaseValidator (ABC)
 ├── BranchValidator               # Branch naming conventions
 ├── TagValidator                  # Tag name pattern
 ├── FilesValidator                # Committed file size, path pattern, path length
+│   └── AgentConfigValidator      # Risky settings in committed agent config files (CC601-CC604)
 ├── MergeBaseValidator            # Merge base / rebase target
 ├── SignoffValidator              # Signed-off-by trailer presence
 ├── BodyValidator                 # Commit body presence
+├── BodyLineLengthValidator       # Body line length (CC018)
 ├── ForcePushValidator            # Non-fast-forward push detection
 ├── CommitTypeValidator           # Handles merge/revert/fixup/wip/empty commits
-└── AiAttributionValidator        # AI tool signatures in the message
+├── AiAttributionValidator        # AI tool signatures in the message
+├── AiAuthorValidator             # An AI tool as the commit's author (CC017)
+├── AiDeclarationValidator        # AI declaration checkboxes in a PR description (CC501)
+├── IssueReferenceValidator       # Issue reference in a PR description (CC502)
+├── DescriptionLengthValidator    # Length of a PR description in the author's own words (CC503)
+└── _PullRequestSizeValidator     # Files and lines a pull request changes
+    ├── ChangedFilesValidator     # CC504
+    └── ChangedLinesValidator     # CC505
 ```
 
 ### Configuration priority cascade
