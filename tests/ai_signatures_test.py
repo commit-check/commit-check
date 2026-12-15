@@ -953,7 +953,7 @@ class TestPatternIndex:
                 full.add(match.group(0).strip())
         found = detect_ai_signatures(message)
         assert {s["matched_text"] for s in found} == full
-        assert has_ai_signature(message) is bool(full)
+        assert has_ai_signature(message) is bool(found)
 
     def test_the_most_specific_branch_of_a_group_wins(self):
         """Alternation is tried in catalog order, as separate patterns were.

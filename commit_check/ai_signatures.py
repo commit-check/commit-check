@@ -294,7 +294,9 @@ def has_ai_signature(message: str) -> bool:
     """
     for scan in _scans():
         if scan.search(message):
-            return True
+            # A hit can be "Assisted-by: none", which says no tool helped;
+            # only the full scan tells it apart, so it runs on a hit alone.
+            return bool(detect_ai_signatures(message))
     return False
 
 
