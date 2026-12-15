@@ -5750,6 +5750,20 @@ class TestChangedFiles:
     def test_the_ai_cap_alone_passes_a_pull_request_without_ai(self, repo):
         assert self._validate({"ai_max_changed_files": 1})[0] == ValidationResult.PASS
 
+    @pytest.mark.parametrize("value", ["none", "None"])
+    def test_assisted_by_none_is_not_ai_assisted(self, repo, value):
+        # ai_attribution = "require" asks every commit to answer, and
+        # "Assisted-by: none" is the answer that no tool helped.
+        repo(
+            "commit",
+            "-q",
+            "--allow-empty",
+            "-m",
+            f"chore: tidy\n\nAssisted-by: {value}",
+        )
+        section = {"max_changed_files": 10, "ai_max_changed_files": 2}
+        assert self._validate(section)[0] == ValidationResult.PASS
+
     def test_no_merge_base_skips_with_the_reason(self, repo):
         repo("checkout", "-q", "--orphan", "other")
         repo("commit", "-q", "-m", "feat: unrelated")
