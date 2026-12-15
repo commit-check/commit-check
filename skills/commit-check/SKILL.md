@@ -81,6 +81,12 @@ To check only the AI rules on text that is not a commit message, such as a pull 
 printf '%s\n' "$PR_BODY" | commit-check --ai-attribution-only --compact
 ```
 
+Before you open a pull request, check its description against every rule the project sets for one (the AI rules, AI declaration boxes, an issue reference, a minimum length):
+
+```bash
+printf '%s\n' "$PR_BODY" | commit-check --pr-body --compact
+```
+
 ## 4. Check the branch and author
 
 ```bash
@@ -99,5 +105,5 @@ If the branch name fails, create a new branch with a compliant name and move you
 ## More
 
 - Every rule, with examples: https://commit-check.com/rules/
-- Configuration reference: https://commit-check.com
+- Configuration reference: https://commit-check.com/configuration/
 - Common AI policies as ready configs: https://commit-check.com/guides/policies/
