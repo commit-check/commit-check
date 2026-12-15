@@ -31,7 +31,7 @@ from commit_check.ai_signatures import (
     detect_ai_signatures,
     has_ai_signature,
 )
-from commit_check.ai_signatures_data import PERSON_TRAILER_KEYS
+from commit_check.ai_signatures_data import PERSON_TRAILER_KEYS, ROLE_DISCLOSURE
 from commit_check.fixes import (
     fix_branch_type,
     fix_conventional_header,
@@ -1986,6 +1986,18 @@ class AiAttributionValidator(BaseValidator):
                 "This project does not accept AI attribution in commit messages. "
                 + action
             )
+            disclosures = [
+                s["trailer"] for s in signatures if s["role"] == ROLE_DISCLOSURE
+            ]
+            if disclosures:
+                # A disclosure trailer is the author being honest about AI
+                # help, which many projects ask for, only not in a commit
+                # message. "Remove it" alone reads as "hide it". Kept to one
+                # line: the error above already says what the project forbids.
+                suggest = (
+                    "Remove the AI lines and re-commit; disclose AI use where"
+                    " the contributing guide says, e.g. the PR description."
+                )
         self._print_failure(
             _tools(signatures),
             error=f"AI attribution is forbidden in this project — detected: {_tools(signatures)}",
@@ -2195,10 +2207,8 @@ class AiAuthorValidator(BaseValidator):
             # author.name and author.email outrank user.name and user.email,
             # so a tool named there survives setting the user.* pair alone.
             suggest = (
-                "Commit as yourself: set git config user.name and user.email "
-                "to your own, and unset author.name, author.email, "
-                "GIT_AUTHOR_NAME and GIT_AUTHOR_EMAIL if a tool set them; a "
-                "commit that already exists then needs "
+                "Commit as yourself: set user.name and user.email, unset "
+                "author.* and GIT_AUTHOR_*; an existing commit needs "
                 "git commit --amend --reset-author"
             )
         else:
