@@ -193,7 +193,10 @@ class TestRuleBuilder:
         # and the merge queue's gh-readonly-queue/*.
         # (Whether they match is TestBranchRegexIsAnchored's job; this
         # benchmark measures the builder, not the regex engine.)
-        assert "^(?:master|main|develop|HEAD|PR-.+|gh-readonly-queue/.+)$" in rule.regex
+        assert (
+            "^(?:master|main|develop|HEAD|PR-.+|gh-readonly-queue/.+|release-please--branches--.+|changeset-release/.+|pre-commit-ci-update-config|create-pull-request/.+)$"
+            in rule.regex
+        )
 
     @pytest.mark.benchmark
     def test_rule_builder_allow_branch_names_custom(self):
@@ -212,8 +215,8 @@ class TestRuleBuilder:
         assert rule is not None
         # Should include both default and custom branch names
         assert (
-            "^(?:master|main|develop|HEAD|PR-.+|gh-readonly-queue/.+|staging|production)$"
-            in rule.regex
+            "^(?:master|main|develop|HEAD|PR-.+|gh-readonly-queue/.+|release-please--branches--.+|changeset-release/.+|pre-commit-ci-update-config|create-pull-request/.+"
+            "|staging|production)$" in rule.regex
         )
 
     @pytest.mark.benchmark
@@ -227,7 +230,10 @@ class TestRuleBuilder:
         rule = builder._build_conventional_branch_rule(catalog_entry)
         assert rule is not None
         # Should only include default branch names
-        assert "^(?:master|main|develop|HEAD|PR-.+|gh-readonly-queue/.+)$" in rule.regex
+        assert (
+            "^(?:master|main|develop|HEAD|PR-.+|gh-readonly-queue/.+|release-please--branches--.+|changeset-release/.+|pre-commit-ci-update-config|create-pull-request/.+)$"
+            in rule.regex
+        )
         assert "staging" not in rule.regex
 
     @pytest.mark.benchmark
@@ -1039,6 +1045,42 @@ class TestBranchRegexIsAnchored:
         assert re.match(regex, "gh-readonly-queue/main/pr-12-0123456789abcdef")
         assert not re.match(regex, "gh-readonly-queue")
         assert not re.match(regex, "x-gh-readonly-queue/main/pr-1-a")
+
+    @pytest.mark.parametrize(
+        "kwargs",
+        [
+            {},
+            {"allow_branch_types": ["feature"]},
+            {"allow_branch_names": ["staging"]},
+        ],
+    )
+    @pytest.mark.parametrize(
+        "branch",
+        [
+            "release-please--branches--main",
+            "release-please--branches--main--components--core",
+            "changeset-release/main",
+            "pre-commit-ci-update-config",
+            "create-pull-request/patch",
+        ],
+    )
+    def test_release_bot_branches_pass_whatever_is_configured(self, kwargs, branch):
+        # Release bots open their pull requests from branches they name
+        # themselves, so their users had to allow each one by hand.
+        assert re.match(_branch_regex(**kwargs), branch)
+
+    @pytest.mark.parametrize(
+        "branch",
+        [
+            "release-please--branches--",
+            "x-release-please--branches--main",
+            "changeset-release",
+            "pre-commit-ci-update-config-2",
+            "create-pull-request",
+        ],
+    )
+    def test_release_bot_names_are_anchored(self, branch):
+        assert not re.match(_branch_regex(), branch)
 
     def test_custom_names_still_pass(self):
         regex = _branch_regex(allow_branch_names=["staging", "production"])
