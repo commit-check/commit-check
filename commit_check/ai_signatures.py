@@ -208,6 +208,14 @@ def _split_trailer(line: str) -> tuple[str, str]:
     return key.strip(), value.strip()
 
 
+#: A trailer line whose value says no AI tool helped, as is_none_disclosure
+#: reads it: has_ai_signature's cue to run the full scan. Left to re's cache
+#: rather than compiled here, so importing the module compiles nothing.
+_NONE_VALUE_LINE = (
+    r"(?im)^[^:\n]*:[^\S\n]*" + re.escape(AI_DISCLOSURE_NONE) + r"[^\S\n]*$"
+)
+
+
 def is_none_disclosure(value: str) -> bool:
     """Whether a disclosure trailer's *value* says no AI tool helped."""
     return value.strip().lower() == AI_DISCLOSURE_NONE
@@ -294,8 +302,11 @@ def has_ai_signature(message: str) -> bool:
     """
     for scan in _scans():
         if scan.search(message):
-            # A hit can be "Assisted-by: none", which says no tool helped;
-            # only the full scan tells it apart, so it runs on a hit alone.
+            # A hit can be "Assisted-by: none", which says no tool helped.
+            # Only a message with a "<key>: none" line needs the full scan to
+            # tell; any other hit is the answer.
+            if re.search(_NONE_VALUE_LINE, message) is None:
+                return True
             return bool(detect_ai_signatures(message))
     return False
 
