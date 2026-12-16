@@ -85,7 +85,7 @@ The same `cchk.toml` drives all of them:
 | Author name and email | `--author-name` `--author-email` | CC101–CC102 |
 | Branch name — Conventional Branch, rebased onto a target | `--branch` | CC201–CC202 |
 | Force push | `--no-force-push` | CC301 |
-| Committed files — size, forbidden paths, path length | `--files` | CC302–CC304 |
+| Committed files — size, forbidden paths, path length, deleted tests, CI steps let fail | `--files` | CC302–CC306 |
 | Tag names — SemVer or your own pattern | `--tag` | CC401 |
 | AI declaration — the pull request description ticks one of the template's boxes | `--pr-body` `--ai-attribution-only` | CC501 |
 | Issue reference — the pull request description names the issue it is for | `--pr-body` | CC502 |
@@ -156,6 +156,9 @@ Priority: CLI > env > TOML > default. Booleans accept `true/false`, `yes/no`,
 | `files.max_size` | `""` (off) | `--files-max-size` | `CCHK_FILES_MAX_SIZE` | Largest committed file, in bytes or with `KB`/`MB`/`GB` (CC302) |
 | `files.prohibited_patterns` | `[]` | `--files-prohibited-patterns` | `CCHK_FILES_PROHIBITED_PATTERNS` | fnmatch patterns committed paths must not match (CC303) |
 | `files.max_path_length` | `0` (off) | `--files-max-path-length` | `CCHK_FILES_MAX_PATH_LENGTH` | Longest allowed committed path, in characters (CC304) |
+| `files.allow_test_deletion` | `"anyone"` (off) | `--files-allow-test-deletion` | `CCHK_FILES_ALLOW_TEST_DELETION` | Who may delete a test file (CC305): `anyone`, `humans` (fails a commit with an AI signature or an AI author) or `nobody`. A rename is not a deletion. `humans` trusts commits that do not say AI helped; pair it with `commit.ai_attribution = "require"` |
+| `files.test_patterns` | `tests/`, `test/`, `__tests__/` and `spec/` directories, `test_*.py`, `*_test.py`, `*_test.go`, `*.test.*`, `*.spec.*`, `*Test.java`, `*Test.kt`, `*Tests.cs`, `*_spec.rb`, `*Test.php`, `*Tests.swift` | `--files-test-patterns` | `CCHK_FILES_TEST_PATTERNS` | fnmatch patterns of test files (CC305); a list here replaces the defaults |
+| `files.allow_soft_fail` | `"anyone"` (off) | `--files-allow-soft-fail` | `CCHK_FILES_ALLOW_SOFT_FAIL` | Who may let a failing CI step pass (CC306): `continue-on-error: true` in `.github/workflows/*.yml` or `allow_failure: true` in `.gitlab-ci.yml`, read from the lines the commit adds and removes. Same values as `allow_test_deletion` |
 | `agent.enabled` | `false` | `--agent-enabled` | `CCHK_AGENT_ENABLED` | Report risky settings in the agent config files a commit touches, with `--files`: MCP servers approved without asking (CC601), API requests sent to another endpoint (CC602), commands run without asking or outside the sandbox (CC603), and agent workflows anyone can start (CC604). Covers Claude Code, Codex, Gemini CLI, Cursor CLI, GitHub Copilot in VS Code and the Claude Code GitHub Action; the list is [`agent_configs.toml`](https://github.com/commit-check/commit-check/blob/main/commit_check/agent_configs.toml) |
 | `agent.allow_mcp_servers` | `[]` | `--agent-allow-mcp-servers` | `CCHK_AGENT_ALLOW_MCP_SERVERS` | MCP servers, by name, that the agent config may approve (CC601) |
 | `agent.allow_api_endpoints` | `[]` | `--agent-allow-api-endpoints` | `CCHK_AGENT_ALLOW_API_ENDPOINTS` | API endpoint URLs the agent config may send requests to (CC602), such as your company's LLM gateway |

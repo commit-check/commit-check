@@ -252,8 +252,9 @@ PUSH_RULES = [
     ),
 ]
 
-# File rules: metadata about the files a commit touches (path, size) —
-# deliberately never their contents.
+# File rules: metadata about the files a commit touches (path, size), and
+# for CC306 the lines a commit adds to or removes from CI config files —
+# never the contents of source code.
 FILES_RULES = [
     RuleCatalogEntry(
         rule_id="CC302",
@@ -275,6 +276,22 @@ FILES_RULES = [
         regex=None,
         error="File path exceeds {max_len} characters",
         suggest="Shorten the path to {max_len} characters or fewer",
+    ),
+    # CC305 and CC306 are off by default. Under "humans" the rule builder
+    # swaps in the error that says the commit is AI-assisted.
+    RuleCatalogEntry(
+        rule_id="CC305",
+        check="test_deletion",
+        regex=None,
+        error="Test files may not be deleted",
+        suggest="Keep the test, or have a person delete it in a commit of their own",
+    ),
+    RuleCatalogEntry(
+        rule_id="CC306",
+        check="soft_fail",
+        regex=None,
+        error="A failing step may not pass",
+        suggest="Remove it and fix what fails",
     ),
 ]
 

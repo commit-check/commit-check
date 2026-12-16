@@ -5,6 +5,7 @@ import os
 
 import pytest
 
+from commit_check import DEFAULT_TEST_PATTERNS
 from commit_check.config import ConfigError
 from commit_check.config_merger import (
     ConfigMerger,
@@ -589,6 +590,9 @@ class TestFilesConfig:
             "max_size": "",
             "prohibited_patterns": [],
             "max_path_length": 0,
+            "allow_test_deletion": "anyone",
+            "test_patterns": DEFAULT_TEST_PATTERNS,
+            "allow_soft_fail": "anyone",
         }
 
     @pytest.mark.benchmark
@@ -598,9 +602,15 @@ class TestFilesConfig:
         monkeypatch.setenv("CCHK_FILES_MAX_SIZE", "5MB")
         monkeypatch.setenv("CCHK_FILES_PROHIBITED_PATTERNS", "*.pem,.env")
         monkeypatch.setenv("CCHK_FILES_MAX_PATH_LENGTH", "200")
+        monkeypatch.setenv("CCHK_FILES_ALLOW_TEST_DELETION", "humans")
+        monkeypatch.setenv("CCHK_FILES_TEST_PATTERNS", "e2e/*,*.cy.ts")
+        monkeypatch.setenv("CCHK_FILES_ALLOW_SOFT_FAIL", "nobody")
         config = ConfigMerger.parse_env_vars()
         assert config["files"] == {
             "max_size": "5MB",
             "prohibited_patterns": ["*.pem", ".env"],
             "max_path_length": 200,
+            "allow_test_deletion": "humans",
+            "test_patterns": ["e2e/*", "*.cy.ts"],
+            "allow_soft_fail": "nobody",
         }

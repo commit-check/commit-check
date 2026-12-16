@@ -185,6 +185,35 @@ DEFAULT_AI_DISCLOSURE_PATTERN = ""
 #: The value of a disclosure trailer that says no AI tool helped.
 AI_DISCLOSURE_NONE = "none"
 
+# File rules
+#: Who may delete a test file (CC305) or let a failing CI step pass (CC306):
+#: ``anyone`` turns the rule off, ``humans`` fails an AI-assisted commit,
+#: ``nobody`` fails every commit.
+FILES_PERMISSIONS = ("anyone", "humans", "nobody")
+#: What counts as a test file for CC305 unless ``[files] test_patterns``
+#: replaces it. ``*`` crosses ``/``, so a directory needs both forms.
+DEFAULT_TEST_PATTERNS = [
+    "tests/*",
+    "*/tests/*",
+    "test/*",
+    "*/test/*",
+    "__tests__/*",
+    "*/__tests__/*",
+    "spec/*",
+    "*/spec/*",
+    "test_*.py",
+    "*_test.py",
+    "*_test.go",
+    "*.test.*",
+    "*.spec.*",
+    "*Test.java",
+    "*Test.kt",
+    "*Tests.cs",
+    "*_spec.rb",
+    "*Test.php",
+    "*Tests.swift",
+]
+
 # Pull request rules
 #: What counts as naming an issue in a pull request description when
 #: ``[pull_request] issue_reference_pattern`` is not set (CC502): ``#123``,
