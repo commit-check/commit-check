@@ -25,9 +25,9 @@ on:
   workflow_dispatch:
 
 # A newer push to a pull request cancels its older run. Other runs, such as
-# those on main, are grouped by commit, so none waits on or cancels another.
+# those on main, each get a group of their own, so none cancels another.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: true
 
 jobs:
