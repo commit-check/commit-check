@@ -16,15 +16,22 @@ import pytest
 from commit_check import ai_signatures, ai_signatures_data
 
 # Imports the CLI entry point in a fresh interpreter and reports what that
-# loaded: the heavy modules it pulled in, how many regexes it compiled, and
-# whether any AI signature pattern was compiled.
+# loaded: the heavy modules it pulled in, how many regexes commit_check's own
+# code compiled, and whether any AI signature pattern was compiled. The
+# standard library's compiles are left out: they vary by Python version and OS.
 _PROBE = """
-import json, re, sys
+import importlib.util, json, os, re, sys
+RE_DIR = os.path.dirname(re.__file__)
+PKG_DIR = importlib.util.find_spec("commit_check").submodule_search_locations[0]
 compiled = 0
 _compile = re._compile
 def counting(*args, **kwargs):
     global compiled
-    compiled += 1
+    caller = sys._getframe(1)
+    while caller is not None and caller.f_code.co_filename.startswith(RE_DIR):
+        caller = caller.f_back
+    if caller is not None and caller.f_code.co_filename.startswith(PKG_DIR):
+        compiled += 1
     return _compile(*args, **kwargs)
 re._compile = counting
 import commit_check.main
@@ -40,8 +47,8 @@ print(json.dumps({
 }))
 """
 
-#: Regexes the CLI may compile at import. 29 when this was written; the AI
-#: signature catalog alone was 160+ more. Raise it only for a pattern every
+#: Regexes commit_check may compile at import. 28 when this was written; the
+#: AI signature catalog alone was 160+ more. Raise it only for a pattern every
 #: run needs.
 MAX_IMPORT_COMPILES = 40
 

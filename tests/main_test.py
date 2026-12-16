@@ -1,4 +1,5 @@
 import argparse
+import io
 import json
 import os
 import subprocess
@@ -141,7 +142,7 @@ class TestMain:
         """Test validation of commit message from a file."""
         with tempfile.NamedTemporaryFile(mode="w", delete=False) as f:
             f.write("fix: resolve bug")
-            f.flush()
+            f.close()
 
             try:
                 monkeypatch.setattr("sys.argv", [CMD, "-m", f.name])
@@ -625,7 +626,7 @@ class TestMainFunctionEdgeCases:
         """Test main function with --message pointing to a file."""
         with tempfile.NamedTemporaryFile(mode="w", delete=False) as f:
             f.write("feat: add new feature")
-            f.flush()
+            f.close()
 
             try:
                 monkeypatch.setattr("sys.argv", ["commit-check", "--message", f.name])
@@ -777,7 +778,8 @@ class TestMainFunctionEdgeCases:
         (tmp_path / ".github" / "commit-check.toml").write_text("= broken\n")
         monkeypatch.setattr("sys.argv", [CMD, "-m"])
         assert main() == 2
-        assert ".github/commit-check.toml: " in capsys.readouterr().err
+        found = os.path.join(".github", "commit-check.toml")
+        assert f"{found}: " in capsys.readouterr().err
 
 
 class TestCLIArgumentIntegration:
@@ -983,7 +985,7 @@ class TestPositionalArgumentFeature:
         """Test using just the positional argument without --message flag."""
         with tempfile.NamedTemporaryFile(mode="w", delete=False) as f:
             f.write("feat: add positional argument support")
-            f.flush()
+            f.close()
 
             try:
                 # Use positional argument only (no --message flag)
@@ -998,7 +1000,7 @@ class TestPositionalArgumentFeature:
         """Test using positional argument with --message flag."""
         with tempfile.NamedTemporaryFile(mode="w", delete=False) as f:
             f.write("fix: resolve bug in validation")
-            f.flush()
+            f.close()
 
             try:
                 # Use both positional argument and --message flag
@@ -1021,7 +1023,7 @@ class TestPositionalArgumentFeature:
 
         with tempfile.NamedTemporaryFile(mode="w", delete=False) as f:
             f.write("chore: update documentation")
-            f.flush()
+            f.close()
 
             try:
                 # Use positional argument with --branch flag
@@ -1040,7 +1042,7 @@ class TestPositionalArgumentFeature:
 
         with tempfile.NamedTemporaryFile(mode="w", delete=False) as f:
             f.write("invalid commit message without type")
-            f.flush()
+            f.close()
 
             try:
                 # Use positional argument with invalid message
@@ -1664,6 +1666,10 @@ class TestNoForcePushFlag:
     ):
         """pre-commit pre-push metadata drives the check when stdin is unavailable."""
         mocker.patch("sys.stdin.isatty", return_value=True)
+        # Only these PRE_COMMIT_* values; PATH stays so git can still be found.
+        for name in list(os.environ):
+            if name.startswith("PRE_COMMIT_"):
+                monkeypatch.delenv(name)
         mocker.patch.dict(
             os.environ,
             {
@@ -1672,7 +1678,6 @@ class TestNoForcePushFlag:
                 "PRE_COMMIT_TO_REF": "local-sha",
                 "PRE_COMMIT_FROM_REF": "remote-sha",
             },
-            clear=True,
         )
         mock_merge = mocker.patch("commit_check.engine.git_merge_base", return_value=1)
         mock_upstream = mocker.patch("commit_check.engine.get_upstream_branch")
@@ -1806,10 +1811,17 @@ class TestReconfigureIO:
         _reconfigure_io()  # no assert needed — just must not raise
 
     @pytest.mark.benchmark
-    def test_reconfigure_io_sets_utf8_encoding(self):
-        """After _reconfigure_io(), stdout/stderr/stdin use UTF-8."""
+    def test_reconfigure_io_sets_utf8_encoding(self, monkeypatch):
+        """After _reconfigure_io(), stdout/stderr/stdin use UTF-8.
+
+        On fresh streams: pytest's own stdin cannot be reconfigured and keeps
+        the console encoding, CP1252 on Windows.
+        """
         from commit_check.main import _reconfigure_io
 
+        for name in ("stdout", "stderr", "stdin"):
+            stream = io.TextIOWrapper(io.BytesIO(), encoding="cp1252")
+            monkeypatch.setattr(sys, name, stream)
         _reconfigure_io()
         assert sys.stdout.encoding.upper() == "UTF-8"
         assert sys.stderr.encoding.upper() == "UTF-8"
