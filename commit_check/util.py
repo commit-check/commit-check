@@ -365,51 +365,50 @@ def _diff_scope(rev: str) -> list[str] | None:
     return ["--root", rev] if not parents else [parents[0], rev]
 
 
-def get_deleted_files(rev: str = "HEAD") -> list[str]:
-    """The paths *rev* deletes, against its first parent.
+def get_deleted_files(rev: str = "HEAD") -> list[str] | None:
+    """The paths *rev* deletes, against its first parent, or ``None`` when
+    the commit cannot be read.
 
     Renames are detected, so a file that was moved is not deleted.
     """
     scope = _diff_scope(rev)
     if scope is None:
-        return []
+        return None
     out = _git_stdout(
-        "diff-tree",
-        "--no-commit-id",
-        "--name-only",
-        "-M",
-        "--diff-filter=D",
-        "-r",
-        "-z",
-        *scope,
-    )
-    return [p for p in (out or "").split("\0") if p]
+        "diff-tree", "--no-commit-id", "--name-only", "-M", "--diff-filter=D",
+        "-r", "-z", *scope,
+    )  # fmt: skip
+    return None if out is None else [p for p in out.split("\0") if p]
 
 
-def get_changed_lines(rev: str, path: str) -> tuple[list[tuple[int, str]], list[str]]:
-    """The lines *rev* adds to and removes from *path*, against its first parent.
+def get_changed_paths(rev: str = "HEAD") -> list[tuple[str | None, str]] | None:
+    """The files *rev* adds or changes against its first parent, as
+    ``(path before, path after)``, or ``None`` when the commit cannot be read.
 
-    :returns: the added lines with their line numbers in the new file, and
-        the removed lines; both empty when there is no diff to read.
+    The path before is ``None`` for an added file, and the old name for a
+    renamed one.
     """
     scope = _diff_scope(rev)
     if scope is None:
-        return [], []
-    out = _git_stdout("diff-tree", "-p", "-U0", "--no-commit-id", *scope, "--", path)
-    added: list[tuple[int, str]] = []
-    removed: list[str] = []
-    number = 0
-    in_hunk = False
-    for line in (out or "").splitlines():
-        hunk = re.match(r"@@ -\d+(?:,\d+)? \+(\d+)", line)
-        if hunk:
-            number, in_hunk = int(hunk[1]), True
-        elif in_hunk and line.startswith("+"):
-            added.append((number, line[1:]))
-            number += 1
-        elif in_hunk and line.startswith("-"):
-            removed.append(line[1:])
-    return added, removed
+        return None
+    out = _git_stdout(
+        "diff-tree", "--no-commit-id", "--name-status", "-M", "-r", "-z", *scope
+    )
+    if out is None:
+        return None
+    changes: list[tuple[str | None, str]] = []
+    fields = iter(out.split("\0"))
+    for status in fields:
+        if not status:
+            continue
+        path = next(fields)
+        if status[0] == "R":
+            changes.append((path, next(fields)))
+        elif status[0] == "A":
+            changes.append((None, path))
+        elif status[0] != "D":
+            changes.append((path, path))
+    return changes
 
 
 def get_commit_files(rev: str = "HEAD") -> list[tuple[str, int]]:

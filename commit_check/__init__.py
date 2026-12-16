@@ -186,10 +186,6 @@ DEFAULT_AI_DISCLOSURE_PATTERN = ""
 AI_DISCLOSURE_NONE = "none"
 
 # File rules
-#: Who may delete a test file (CC305) or let a failing CI step pass (CC306):
-#: ``anyone`` turns the rule off, ``humans`` fails an AI-assisted commit,
-#: ``nobody`` fails every commit.
-FILES_PERMISSIONS = ("anyone", "humans", "nobody")
 #: What counts as a test file for CC305 unless ``[files] test_patterns``
 #: replaces it. ``*`` crosses ``/``, so a directory needs both forms.
 DEFAULT_TEST_PATTERNS = [

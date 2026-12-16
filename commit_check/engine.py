@@ -11,6 +11,7 @@ import unicodedata
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field, replace
+from difflib import SequenceMatcher
 from enum import IntEnum
 from fnmatch import fnmatchcase
 from typing import ClassVar
@@ -23,8 +24,16 @@ from commit_check import (
     GIT_REVERT_SUBJECT_PATTERN,
     ai_policy,
 )
+from commit_check.agent_config import (
+    _YAML_PROPERTIES,
+    Finding,
+    _indent,
+    _yaml_entry,
+    _yaml_scalar,
+    find_settings,
+    is_allowed,
+)
 from commit_check.agent_config import MAX_FILE_SIZE as MAX_AGENT_FILE_SIZE
-from commit_check.agent_config import Finding, find_settings, is_allowed
 from commit_check.agent_config import load_settings as load_agent_settings
 from commit_check.ai_signatures import (
     detect_ai_author,
@@ -51,7 +60,7 @@ from commit_check.util import (
     fetch_upstream_ref,
     format_size,
     get_branch_name,
-    get_changed_lines,
+    get_changed_paths,
     get_commit_author_identity,
     get_commit_files,
     get_commit_info,
@@ -1221,36 +1230,45 @@ def _ai_assisted(rev: str) -> bool:
 
 
 class _PermissionValidator(FilesValidator):
-    """CC305 and CC306: a change only people may make, or no one, by the
-    rule's value: ``humans`` fails it in an AI-assisted commit, ``nobody``
-    in every commit. Judged commit by commit; a commit whose author or a
-    co-author is in ``[commit] ignore_authors`` is not judged.
+    """CC305 and CC306: a change no commit may make, or, with ``ai_only``
+    in the rule's value, no AI-assisted commit. Judged commit by commit; a
+    commit whose author or a co-author is in ``[commit] ignore_authors`` is
+    not judged, nor is one whose changes cannot be read.
     """
 
-    #: What *rev* changes that the rule stops, one string each.
-    _findings: Callable[[ValidationContext, str], list[str]]
+    #: What commit *rev* changes that the rule stops, one string each, or
+    #: ``None`` when the commit cannot be read.
+    _findings: Callable[[str], list[str] | None]
 
     def validate(self, context: ValidationContext) -> ValidationResult:
         revs = self._revs_to_check(context)
         if revs is None:
             return ValidationResult.SKIP
-        humans_only = self.rule.value["who"] == "humans"
+        ai_only = self.rule.value["ai_only"]
         offenders: list[str] = []
+        unread: list[str] = []
         judged = 0
         for rev in revs:
             # Each commit by its own author and message, not what was piped.
             commit = replace(context, rev=rev, stdin_text=None, commit_file=None)
             if self._author_in_ignore_list(commit):
                 continue
+            findings = self._findings(rev)
+            if findings is None:
+                unread.append(rev)
+                continue
             judged += 1
-            findings = self._findings(context, rev)
-            if findings and not (humans_only and not _ai_assisted(rev)):
+            if findings and not (ai_only and not _ai_assisted(rev)):
                 offenders.extend(f for f in findings if f not in offenders)
-        if not judged:
-            return ValidationResult.SKIP
         if offenders:
             return self._fail(offenders)
+        if unread:
+            self._skip_reason = f"could not read {', '.join(unread)}"
+        if not judged:
+            return ValidationResult.SKIP
         self._checked_value = f"{judged} commit(s)"
+        if unread:
+            self._checked_value += f"; {self._skip_reason}"
         return ValidationResult.PASS
 
 
@@ -1258,9 +1276,12 @@ class DeletedTestValidator(_PermissionValidator):
     """Fails a commit that deletes a test file (CC305). A rename is not a
     deletion."""
 
-    def _findings(self, context: ValidationContext, rev: str) -> list[str]:
+    def _findings(self, rev: str) -> list[str] | None:
+        deleted = get_deleted_files(rev)
+        if deleted is None:
+            return None
         patterns = self.rule.value["patterns"]
-        return [p for p in get_deleted_files(rev) if _matching_pattern(p, patterns)]
+        return [p for p in deleted if _matching_pattern(p, patterns)]
 
 
 def _continue_on_error_key(path: str) -> str | None:
@@ -1275,12 +1296,28 @@ def _continue_on_error_key(path: str) -> str | None:
     return None
 
 
-def _continue_on_error_line(key: str) -> re.Pattern[str]:
-    """A YAML line that sets *key* to true: quotes and a comment allowed,
-    an expression or a mapping not."""
-    return re.compile(
-        rf"""^\s*(?:-\s+)?(["']?){key}\1\s*:\s*(["']?)(?:true|True|TRUE)\2\s*(?:#.*)?$"""
-    )
+def _set_to_true(lines: list[str], key: str) -> list[int]:
+    """The numbers, from 1, of the YAML *lines* that set *key* to true.
+
+    Quotes and a comment are allowed; an expression, a mapping and text in
+    a block scalar (a ``run: |`` script) are not a setting.
+    """
+    found = []
+    block = None  # the column of the key whose block scalar this line is in
+    for number, line in enumerate(lines, 1):
+        if block is not None:
+            if not line.strip() or _indent(line) > block:
+                continue
+            block = None
+        entry = _yaml_entry(line)
+        if entry is None:
+            continue
+        name, rest, _ = entry
+        if re.match(rf"\s*{_YAML_PROPERTIES}[|>]", rest):
+            block = len(line) - len(line.lstrip(" -"))
+        elif name == key and (_yaml_scalar(rest) or "").lower() == "true":
+            found.append(number)
+    return found
 
 
 class ContinueOnErrorValidator(_PermissionValidator):
@@ -1288,24 +1325,43 @@ class ContinueOnErrorValidator(_PermissionValidator):
     ``continue-on-error: true`` in a GitHub Actions workflow,
     ``allow_failure: true`` in ``.gitlab-ci.yml``.
 
-    Only the lines the commit adds and removes are read. A file fails when
-    it gains more such lines than it loses, so a line that only moved does
-    not.
+    A file is read as committed and as its first parent had it, under its
+    old name when the commit renamed it. It fails when it has more such
+    settings than before, and the lines the commit added are reported, so
+    a setting that only moved, or a renamed file, passes.
     """
 
     _list_offenders = True
 
-    def _findings(self, context: ValidationContext, rev: str) -> list[str]:
+    def _findings(self, rev: str) -> list[str] | None:
+        changes = get_changed_paths(rev)
+        if changes is None:
+            return None
         findings = []
-        for path, _ in self._files_for_rev(context, rev):
+        for old_path, path in changes:
             key = _continue_on_error_key(path)
             if key is None:
                 continue
-            line = _continue_on_error_line(key)
-            added, removed = get_changed_lines(rev, path)
-            new = [number for number, text in added if line.match(text)]
-            if len(new) > sum(1 for text in removed if line.match(text)):
-                findings += [f"{key}: true at {path}:{number}" for number in new]
+            before = get_file_text(f"{rev}^", old_path) if old_path else ""
+            after = get_file_text(rev, path)
+            if before is None or after is None:
+                return None
+            old, new = before.splitlines(), after.splitlines()
+            settings = _set_to_true(new, key)
+            if len(settings) <= len(_set_to_true(old, key)):
+                continue
+            added = {
+                j + 1
+                for tag, _, _, j1, j2 in SequenceMatcher(
+                    None, old, new, autojunk=False
+                ).get_opcodes()
+                if tag in ("insert", "replace")
+                for j in range(j1, j2)
+            }
+            # A line can turn into a setting without being touched, when a
+            # block scalar above it ends sooner: then all of them are shown.
+            numbers = [n for n in settings if n in added] or settings
+            findings += [f"{key}: true at {path}:{n}" for n in numbers]
         return findings
 
 

@@ -37,7 +37,7 @@ from commit_check.util import (
     split_message_comments,
 )
 
-from . import AI_ATTRIBUTION_POLICIES, BOLD, DIM, FILES_PERMISSIONS, RESET_COLOR
+from . import AI_ATTRIBUTION_POLICIES, BOLD, DIM, RESET_COLOR
 
 # Exit codes. ``1`` is a verdict on the commit; ``2`` means the run could not
 # be set up at all -- the same code argparse uses for a bad command line -- so
@@ -675,12 +675,19 @@ def _get_parser() -> argparse.ArgumentParser:
 
     files_group.add_argument(
         "--files-allow-test-deletion",
-        type=str,
+        type=parse_bool,
         default=None,
-        choices=list(FILES_PERMISSIONS),
-        metavar="WHO",
-        help="who may delete a test file: anyone (default, off), humans "
-        "(not in an AI-assisted commit) or nobody",
+        metavar="BOOL",
+        help="allow a commit to delete a test file (true/false, default true)",
+    )
+
+    files_group.add_argument(
+        "--files-ai-allow-test-deletion",
+        type=parse_bool,
+        default=None,
+        metavar="BOOL",
+        help="allow an AI-assisted commit to delete a test file (true/false, "
+        "default true)",
     )
 
     files_group.add_argument(
@@ -694,13 +701,20 @@ def _get_parser() -> argparse.ArgumentParser:
 
     files_group.add_argument(
         "--files-allow-continue-on-error",
-        type=str,
+        type=parse_bool,
         default=None,
-        choices=list(FILES_PERMISSIONS),
-        metavar="WHO",
-        help="who may set continue-on-error or allow_failure to true in CI "
-        "config: anyone (default, off), humans (not in an AI-assisted "
-        "commit) or nobody",
+        metavar="BOOL",
+        help="allow a commit to set continue-on-error (GitHub Actions) or "
+        "allow_failure (GitLab CI) to true (true/false, default true)",
+    )
+
+    files_group.add_argument(
+        "--files-ai-allow-continue-on-error",
+        type=parse_bool,
+        default=None,
+        metavar="BOOL",
+        help="allow an AI-assisted commit to set continue-on-error or "
+        "allow_failure to true (true/false, default true)",
     )
 
     # Agent config options

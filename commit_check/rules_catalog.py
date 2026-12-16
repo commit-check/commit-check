@@ -277,8 +277,9 @@ FILES_RULES = [
         error="File path exceeds {max_len} characters",
         suggest="Shorten the path to {max_len} characters or fewer",
     ),
-    # CC305 and CC306 are off by default. Under "humans" the rule builder
-    # swaps in the error that says the commit is AI-assisted.
+    # CC305 and CC306 are off by default. When only the ai_ setting stops
+    # the change, the rule builder swaps in the error that says the commit
+    # is AI-assisted.
     RuleCatalogEntry(
         rule_id="CC305",
         check="test_deletion",
