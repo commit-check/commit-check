@@ -1,0 +1,134 @@
+name: Pin the release
+
+# Once a release is on PyPI, commit-check-helper opens one pull request in each
+# repository that pins the CLI. A GitHub App token, unlike GITHUB_TOKEN, starts
+# the target repository's own checks, so each pin is tested before it is
+# merged. The Action is left to Dependabot.
+#
+# Needs the org variable COMMIT_CHECK_BOT_CLIENT_ID and the org secret
+# COMMIT_CHECK_BOT_PRIVATE_KEY, both shared with this repository.
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: The release to pin, such as 2.28.0
+        required: true
+
+permissions: {}
+
+jobs:
+  pin:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - repo: .github
+            title: "docs: pin the profile's pre-commit example to v{0}"
+          - repo: commit-check.com
+            title: "docs: pin the examples to v{0}"
+          - repo: commit-check-app
+            title: "chore: run commit-check {0}"
+          - repo: commit-check-bitbucket
+            title: "chore: run commit-check {0}"
+    steps:
+      # The targets' checks install the pin from PyPI, and Publish takes a
+      # few minutes to put it there.
+      - name: Wait for PyPI
+        id: release
+        env:
+          VERSION: ${{ inputs.version || github.event.release.tag_name }}
+        run: |
+          version="${VERSION#v}"
+          if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::'$VERSION' is not a release version"
+            exit 1
+          fi
+          wheel="commit_check-$version-py3-none-any.whl"
+          for _ in $(seq 60); do
+            sha=$(curl -fsS "https://pypi.org/pypi/commit-check/$version/json" |
+              jq -r --arg f "$wheel" '.urls[] | select(.filename == $f) | .digests.sha256') || true
+            [ -n "$sha" ] && break
+            sleep 15
+          done
+          if [ -z "$sha" ]; then
+            echo "::error::PyPI has no $wheel after 15 minutes"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "sha256=$sha" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        id: token
+        with:
+          client-id: ${{ vars.COMMIT_CHECK_BOT_CLIENT_ID }}
+          private-key: ${{ secrets.COMMIT_CHECK_BOT_PRIVATE_KEY }}
+          owner: commit-check
+          repositories: ${{ matrix.repo }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: commit-check/${{ matrix.repo }}
+          token: ${{ steps.token.outputs.token }}
+          # create-pull-request authenticates its own push.
+          persist-credentials: false
+
+      - name: Pin ${{ matrix.repo }}
+        env:
+          REPO: ${{ matrix.repo }}
+          VERSION: ${{ steps.release.outputs.version }}
+          SHA256: ${{ steps.release.outputs.sha256 }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          rows=""
+          case "$REPO" in
+            commit-check-bitbucket)
+              old=$(jq -r .commitCheck.version package.json)
+              old_sha=$(jq -r .commitCheck.sha256 package.json)
+              jq --arg v "$VERSION" --arg s "$SHA256" \
+                '.commitCheck.version = $v | .commitCheck.sha256 = $s' package.json > "$RUNNER_TEMP/package.json"
+              mv "$RUNNER_TEMP/package.json" package.json
+              rows="| wheel sha256 | \`${old_sha:0:8}…\` | \`${SHA256:0:8}…\` |"
+              ;;
+            *)
+              case "$REPO" in
+                .github) anchor=profile/README.md; files=(profile/README.md) ;;
+                commit-check.com) anchor=docs/guides/pre-commit.md
+                  # Blog posts and the changelog keep the version they were written for.
+                  mapfile -t files < <(grep -rl --include='*.md' --exclude-dir=blog --exclude=changelog.md . docs) ;;
+                commit-check-app) anchor=Dockerfile; files=(Dockerfile DEPLOYMENT.md README.md) ;;
+              esac
+              pins='rev: v|commit-check/commit-check:|COMMIT_CHECK_VERSION=|commit-check=='
+              old=$(grep -oE -m1 "($pins)[0-9]+\.[0-9]+\.[0-9]+" "$anchor" | grep -oE '[0-9]+\.[0-9]+\.[0-9]+$')
+              sed -i -E "s#($pins)${old//./\\.}([^0-9.]|\$)#\1$VERSION\2#g" "${files[@]}"
+              ;;
+          esac
+          git diff --stat
+
+          {
+            echo "Pins commit-check [v$VERSION](https://github.com/commit-check/commit-check/releases/tag/v$VERSION)."
+            echo
+            echo "| | Before | After |"
+            echo "|---|---|---|"
+            echo "| commit-check | $old | $VERSION |"
+            [ -n "$rows" ] && echo "$rows"
+            echo
+            echo "Opened by [Pin the release]($RUN_URL)."
+          } > "$RUNNER_TEMP/body.md"
+
+      - uses: peter-evans/create-pull-request@197560e40247a4a511e4a792e6dbcfbcabd37b03 # v8.1.4
+        with:
+          token: ${{ steps.token.outputs.token }}
+          # Commits through the API, so they are signed by commit-check-helper.
+          sign-commits: true
+          branch: chore/commit-check-${{ steps.release.outputs.version }}
+          commit-message: ${{ format(matrix.title, steps.release.outputs.version) }}
+          title: ${{ format(matrix.title, steps.release.outputs.version) }}
+          body-path: ${{ runner.temp }}/body.md
+          reviewers: shenxianpeng
+          delete-branch: true
