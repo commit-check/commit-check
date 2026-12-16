@@ -1,6 +1,6 @@
 - id: check-message
   name: check commit message
-  description: checks the commit message against the [commit] rules
+  description: checks the commit message against the [commit] message rules
   entry: commit-check
   stages: [commit-msg]
   pass_filenames: true
@@ -37,7 +37,7 @@
   language: python
 - id: check-tag
   name: check tag name
-  description: checks the tag names at HEAD against the [tag] regex
+  description: checks the pushed tag names against the [tag] regex
   entry: commit-check
   args: [--tag]
   stages: [pre-push]

@@ -950,8 +950,8 @@ class RuleBuilder:
     def _ai_policy(self) -> str:
         """The ``ai_attribution`` policy, once it is known to be one.
 
-        Any other value is a configuration error: ignoring it would leave a
-        config that reads as enforcing enforcing nothing.
+        Any other value is a configuration error: ignored, it would leave a
+        config that reads like a policy and enforces nothing.
         """
         policy = self.commit_config.get("ai_attribution", DEFAULT_AI_ATTRIBUTION)
         if policy not in AI_ATTRIBUTION_POLICIES:
