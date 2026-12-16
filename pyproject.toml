@@ -42,9 +42,6 @@ Changelog = "https://commit-check.com/changelog/"
 Source = "https://github.com/commit-check/commit-check"
 Issues = "https://github.com/commit-check/commit-check/issues"
 
-# ... other project metadata fields as specified in:
-#     https://packaging.python.org/en/latest/specifications/declaring-project-metadata/
-
 [project.optional-dependencies]
 dev = ['nox==2026.10.20']
 test = ['coverage', 'pytest', 'pytest-mock', 'pytest-codspeed', 'pytest-split']
@@ -82,6 +79,6 @@ omit = [
 [tool.pytest.ini_options]
 # Silence PytestUnknownMarkWarning for custom marks used in tests
 markers = [
-    "benchmark: performance-related tests (no-op marker in this project)",
+    "benchmark: the tests CodSpeed measures (pytest --codspeed runs only these)",
     "real_stdin_gate: opt out of the fixture that force-opens the stdin readiness gate",
 ]

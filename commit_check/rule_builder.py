@@ -187,9 +187,8 @@ def _checked_regex(pattern: str, setting: str) -> str:
 def _string_setting(value: Any, setting: str) -> str:
     """*value*, once it is known to be a string, stripped.
 
-    A number or a boolean used to reach ``.strip()`` and come back from
-    main's catch-all as "'int' object has no attribute 'strip'" under exit
-    code 1, the code a rejected commit gets.
+    A number or a boolean is a configuration error (exit 2) that names the
+    setting, not a crash under exit 1, the code a rejected commit gets.
     """
     if not isinstance(value, str):
         raise ConfigError(f"{setting} must be a string, got {value!r}", setting=setting)
@@ -347,7 +346,8 @@ def _issue_reference_rule(section: dict[str, Any]) -> ValidationRule | None:
 def _check_booleans(config: dict[str, Any]) -> None:
     """Refuse a boolean setting given anything but ``true`` or ``false``.
 
-    ``"false"`` is a non-empty string, so it used to turn the rule on.
+    ``"false"`` is a non-empty string, so taken as truthy it would turn the
+    rule on.
     """
     for section, key in _BOOLEAN_SETTINGS:
         values = config.get(section)
@@ -826,15 +826,14 @@ class RuleBuilder:
         length = self.commit_config.get(config_key)
         if length is None:
             return None
-        # bool is an int: ``true`` used to become a limit of 1 character.
+        # bool is an int: without this, ``true`` would be a limit of 1.
         if isinstance(length, bool) or not isinstance(length, int):
             setting = f"[commit] {config_key}"
             raise ConfigError(
                 f"{setting} must be a whole number, got {length!r}", setting=setting
             )
-        # 0 turns the rule off, as max_path_length = 0 does. It used to be a
-        # limit of 0 characters, so a project that only wanted the AI check
-        # had to pick an arbitrary large number to get rid of the length one.
+        # 0 turns the rule off, as max_path_length = 0 does, so a project
+        # that wants only the AI check need not pick a large number.
         if length <= 0:
             return None
 
@@ -951,8 +950,8 @@ class RuleBuilder:
     def _ai_policy(self) -> str:
         """The ``ai_attribution`` policy, once it is known to be one.
 
-        Any other value used to disable the check without a word, so a
-        config that read as enforcing enforced nothing.
+        Any other value is a configuration error: ignoring it would leave a
+        config that reads as enforcing enforcing nothing.
         """
         policy = self.commit_config.get("ai_attribution", DEFAULT_AI_ATTRIBUTION)
         if policy not in AI_ATTRIBUTION_POLICIES:

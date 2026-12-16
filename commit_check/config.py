@@ -1,4 +1,4 @@
-"""TOML config loader and schema for commit-check."""
+"""Finding and reading the TOML config file, following ``inherit_from``."""
 
 from __future__ import annotations
 
@@ -195,10 +195,8 @@ def _load_parent_config(
 
     A relative local path is looked for next to the config file that names
     it (*base_dir*) first, so the reference holds wherever the CLI is run
-    from, then in the current directory, where it used to be resolved alone,
-    and last at the top of the git work tree, which is where the current
-    directory was for a config written against that before a run from a
-    subdirectory could find it.
+    from, then in the current directory, and last at the top of the git
+    work tree, so a path written relative to either still resolves.
 
     :raises ValueError: For a malformed ``github:`` shorthand, a non-HTTPS URL,
         a local path that is not a regular file, a parent larger than
