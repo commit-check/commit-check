@@ -255,6 +255,10 @@ missing closing bracket
                 os.unlink(f.name)
 
     @pytest.mark.benchmark
+    @pytest.mark.skipif(
+        os.name == "nt" or os.geteuid() == 0,
+        reason="Windows keeps a mode-000 file readable, and so does root",
+    )
     def test_load_config_file_permission_error(self):
         """Test handling of file permission errors."""
         config_content = b"""
