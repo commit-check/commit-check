@@ -24,10 +24,16 @@ on:
   # performance analysis in order to generate initial data.
   workflow_dispatch:
 
+# A newer push to the same pull request makes the older run moot. Runs on
+# main are never cancelled: each one is a baseline.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   benchmarks:
     name: Run benchmarks
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
