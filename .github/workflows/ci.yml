@@ -43,11 +43,16 @@ jobs:
       matrix:
         py: ['3.11', '3.12', '3.13', '3.14', '3.15']
         os: ['windows-latest', 'ubuntu-24.04', 'macos-latest']
+        include:
+          # One job measures coverage: tracing slows the tests down, and the
+          # timing tests have less room under it.
+          - py: '3.14'
+            os: 'ubuntu-24.04'
+            coverage: true
     runs-on: ${{ matrix.os }}
     defaults:
       run:
-        # PowerShell would carry on past a failing pytest to `coverage
-        # report` and pass the step; bash -e stops at the first failure.
+        # bash stops at the first failing command; PowerShell carries on.
         shell: bash
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -62,12 +67,16 @@ jobs:
           python -m pip install --only-binary :all: --upgrade pip
           python -m pip install --only-binary :all: ".[test]"
       - name: Run tests
+        if: ${{ !matrix.coverage }}
+        run: python -m pytest
+      - name: Run tests with coverage
+        if: ${{ matrix.coverage }}
         run: |
           coverage run --source commit_check -m pytest
           coverage report
           coverage xml
       - name: Upload coverage to Codecov
-        if: matrix.os == 'ubuntu-24.04' && matrix.py == '3.14' && github.actor != 'dependabot[bot]'
+        if: matrix.coverage && github.actor != 'dependabot[bot]'
         uses: codecov/codecov-action@fb8b3582c8e4def4969c97caa2f19720cb33a72f  # v7.0.0
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
