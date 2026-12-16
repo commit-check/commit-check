@@ -1,4 +1,4 @@
-"""TOML config loader and schema for commit-check."""
+"""Finding and reading the TOML config file, following ``inherit_from``."""
 
 from __future__ import annotations
 
@@ -195,10 +195,8 @@ def _load_parent_config(
 
     A relative local path is looked for next to the config file that names
     it (*base_dir*) first, so the reference holds wherever the CLI is run
-    from, then in the current directory, where it used to be resolved alone,
-    and last at the top of the git work tree, which is where the current
-    directory was for a config written against that before a run from a
-    subdirectory could find it.
+    from, then in the current directory, and last at the top of the git
+    work tree, so a path written relative to either still resolves.
 
     :raises ValueError: For a malformed ``github:`` shorthand, a non-HTTPS URL,
         a local path that is not a regular file, a parent larger than
@@ -312,14 +310,13 @@ def _load_toml_file(path: Path, shown_as: str | None = None) -> dict[str, Any]:
 def _config_search_root() -> Path | None:
     """The top of the git work tree, or ``None`` outside one.
 
-    The default config paths are repository locations: run from a
-    subdirectory, a search relative to the current directory found nothing
-    and the run went ahead on the built-in defaults without a word.
+    The default config paths are repository locations, so they are searched
+    from the top, wherever in the work tree the run starts.
 
     The top is the nearest directory up from the current one that holds a
     ``.git`` directory, or a ``.git`` file as in a linked worktree or a
-    submodule. Looking for it costs a few ``stat`` calls where ``git
-    rev-parse --show-toplevel`` cost a process on every run without a config.
+    submodule. Looking for it costs a few ``stat`` calls, not a ``git
+    rev-parse --show-toplevel`` process.
     """
     # os.path rather than pathlib: this runs on every run without a config,
     # and building a Path per parent costs several times the stat calls.
