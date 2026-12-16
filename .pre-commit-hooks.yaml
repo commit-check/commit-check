@@ -1,27 +1,27 @@
 - id: check-message
   name: check commit message
-  description: ensures commit message to match regex
+  description: checks the commit message against the [commit] message rules
   entry: commit-check
   stages: [commit-msg]
   pass_filenames: true
   language: python
 - id: check-branch
   name: check branch name
-  description: ensures branch name to match regex
+  description: checks the branch name against the [branch] rules
   entry: commit-check
   args: [--branch]
   pass_filenames: false
   language: python
 - id: check-author-name
-  name: check committer name
-  description: ensures committer name to match regex
+  name: check author name
+  description: checks the author name against author_name_pattern
   entry: commit-check
   args: [--author-name]
   pass_filenames: false
   language: python
 - id: check-author-email
-  name: check committer email
-  description: ensures committer email to match regex
+  name: check author email
+  description: checks the author email against author_email_pattern
   entry: commit-check
   args: [--author-email]
   pass_filenames: false
@@ -37,7 +37,7 @@
   language: python
 - id: check-tag
   name: check tag name
-  description: ensures pushed tag names match regex
+  description: checks the pushed tag names against the [tag] regex
   entry: commit-check
   args: [--tag]
   stages: [pre-push]
@@ -46,7 +46,7 @@
   language: python
 - id: check-files
   name: check committed files
-  description: ensures committed files respect size, path pattern and path length policies
+  description: checks the committed files against the [files] and [agent] rules
   entry: commit-check
   args: [--files]
   stages: [pre-push]

@@ -1,9 +1,5 @@
-"""
-``commit_check.util``
----------------------
-
-A module containing utility functions.
-"""
+"""Git queries (branch, commits, files, identities, push ranges) and the
+terminal rendering of failures (header, quoted message, hyperlinks)."""
 
 from __future__ import annotations
 
