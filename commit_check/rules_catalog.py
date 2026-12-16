@@ -288,7 +288,7 @@ FILES_RULES = [
     ),
     RuleCatalogEntry(
         rule_id="CC306",
-        check="soft_fail",
+        check="continue_on_error",
         regex=None,
         error="A failing step may not pass",
         suggest="Remove it and fix what fails",

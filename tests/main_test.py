@@ -1867,7 +1867,7 @@ class TestFilesFlag:
         assert "--files-max-path-length" in out
         assert "--files-allow-test-deletion" in out
         assert "--files-test-patterns" in out
-        assert "--files-allow-soft-fail" in out
+        assert "--files-allow-continue-on-error" in out
 
     def test_files_in_requested_checks(self):
         from commit_check.main import _get_parser, _get_requested_checks
@@ -1878,7 +1878,7 @@ class TestFilesFlag:
             "file_pattern",
             "path_length",
             "test_deletion",
-            "soft_fail",
+            "continue_on_error",
             "agent_mcp_auto_approve",
             "agent_api_endpoint",
             "agent_full_access",

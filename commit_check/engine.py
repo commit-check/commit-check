@@ -1263,7 +1263,7 @@ class DeletedTestValidator(_PermissionValidator):
         return [p for p in get_deleted_files(rev) if _matching_pattern(p, patterns)]
 
 
-def _soft_fail_key(path: str) -> str | None:
+def _continue_on_error_key(path: str) -> str | None:
     """The setting that lets a failing step pass in *path*, when *path* is
     a CI config file CC306 reads: a GitHub Actions workflow or
     ``.gitlab-ci.yml``."""
@@ -1275,7 +1275,7 @@ def _soft_fail_key(path: str) -> str | None:
     return None
 
 
-def _soft_fail_line(key: str) -> re.Pattern[str]:
+def _continue_on_error_line(key: str) -> re.Pattern[str]:
     """A YAML line that sets *key* to true: quotes and a comment allowed,
     an expression or a mapping not."""
     return re.compile(
@@ -1283,7 +1283,7 @@ def _soft_fail_line(key: str) -> re.Pattern[str]:
     )
 
 
-class SoftFailValidator(_PermissionValidator):
+class ContinueOnErrorValidator(_PermissionValidator):
     """Fails a commit that lets a failing CI step pass (CC306):
     ``continue-on-error: true`` in a GitHub Actions workflow,
     ``allow_failure: true`` in ``.gitlab-ci.yml``.
@@ -1298,10 +1298,10 @@ class SoftFailValidator(_PermissionValidator):
     def _findings(self, context: ValidationContext, rev: str) -> list[str]:
         findings = []
         for path, _ in self._files_for_rev(context, rev):
-            key = _soft_fail_key(path)
+            key = _continue_on_error_key(path)
             if key is None:
                 continue
-            line = _soft_fail_line(key)
+            line = _continue_on_error_line(key)
             added, removed = get_changed_lines(rev, path)
             new = [number for number, text in added if line.match(text)]
             if len(new) > sum(1 for text in removed if line.match(text)):
@@ -3052,7 +3052,7 @@ class ValidationEngine:
         "file_pattern": FilesValidator,
         "path_length": FilesValidator,
         "test_deletion": DeletedTestValidator,
-        "soft_fail": SoftFailValidator,
+        "continue_on_error": ContinueOnErrorValidator,
         "agent_mcp_auto_approve": AgentConfigValidator,
         "agent_api_endpoint": AgentConfigValidator,
         "agent_full_access": AgentConfigValidator,

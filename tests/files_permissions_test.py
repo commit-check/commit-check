@@ -1,4 +1,4 @@
-"""CC305 test_deletion and CC306 soft_fail, on real git repositories."""
+"""CC305 test_deletion and CC306 continue_on_error, on real git repositories."""
 
 from __future__ import annotations
 
@@ -65,7 +65,10 @@ def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     _write(tmp_path, ".github/workflows/ci.yml", WORKFLOW)
     _commit(tmp_path, "chore: init")
     monkeypatch.chdir(tmp_path)
-    for name in ("CCHK_FILES_ALLOW_TEST_DELETION", "CCHK_FILES_ALLOW_SOFT_FAIL"):
+    for name in (
+        "CCHK_FILES_ALLOW_TEST_DELETION",
+        "CCHK_FILES_ALLOW_CONTINUE_ON_ERROR",
+    ):
         monkeypatch.delenv(name, raising=False)
     return tmp_path
 
@@ -78,7 +81,9 @@ def _run(monkeypatch, capsys, *args: str, config: str = "") -> tuple[int, str]:
 
 
 def _both(who: str) -> str:
-    return f'[files]\nallow_test_deletion = "{who}"\nallow_soft_fail = "{who}"\n'
+    return (
+        f'[files]\nallow_test_deletion = "{who}"\nallow_continue_on_error = "{who}"\n'
+    )
 
 
 def _price_fix(repo: Path, trailer: str = AI) -> None:
@@ -108,7 +113,7 @@ class TestEndToEnd:
             "Keep the test, or have a person delete it in a commit of their own" in out
         )
         assert (
-            "CC306 soft-fail failed: continue-on-error: true at "
+            "CC306 continue-on-error failed: continue-on-error: true at "
             ".github/workflows/ci.yml:9" in out
         )
         assert (
@@ -155,7 +160,7 @@ class TestEndToEnd:
             monkeypatch,
             capsys,
             "--files-allow-test-deletion=nobody",
-            "--files-allow-soft-fail=nobody",
+            "--files-allow-continue-on-error=nobody",
         )
         assert code == 1
         assert "CC305" in out and "CC306" in out
@@ -163,13 +168,13 @@ class TestEndToEnd:
     def test_env_sets_both(self, repo, monkeypatch, capsys):
         _price_fix(repo, trailer="")
         monkeypatch.setenv("CCHK_FILES_ALLOW_TEST_DELETION", "nobody")
-        monkeypatch.setenv("CCHK_FILES_ALLOW_SOFT_FAIL", "nobody")
+        monkeypatch.setenv("CCHK_FILES_ALLOW_CONTINUE_ON_ERROR", "nobody")
         code, out = _run(monkeypatch, capsys)
         assert code == 1
         assert "CC305" in out and "CC306" in out
 
     def test_an_unknown_value_is_a_config_error(self, repo, monkeypatch, capsys):
-        monkeypatch.setenv("CCHK_FILES_ALLOW_SOFT_FAIL", "maybe")
+        monkeypatch.setenv("CCHK_FILES_ALLOW_CONTINUE_ON_ERROR", "maybe")
         code, _out = _run(monkeypatch, capsys)
         assert code == 2
 
@@ -243,7 +248,7 @@ class TestDeletion:
         assert _matching_pattern(path, DEFAULT_TEST_PATTERNS) is None
 
 
-class TestSoftFail:
+class TestContinueOnError:
     def _add_lines(
         self, repo: Path, path: str, lines: str, base: str = WORKFLOW
     ) -> None:
@@ -331,14 +336,14 @@ class TestSoftFail:
         )
         code, out = _run(monkeypatch, capsys, config=_both("nobody"))
         assert code == 1
-        assert "CC306 soft-fail failed: 2 settings" in out
+        assert "CC306 continue-on-error failed: 2 settings" in out
         assert ".github/workflows/ci.yml:10" in out
         assert ".github/workflows/ci.yml:12" in out
 
     def test_a_deleted_workflow_passes(self, repo, monkeypatch, capsys):
         _git(repo, "rm", "-q", ".github/workflows/ci.yml")
         _commit(repo, "ci: drop" + AI)
-        code, out = _run(monkeypatch, capsys, "--files-allow-soft-fail=nobody")
+        code, out = _run(monkeypatch, capsys, "--files-allow-continue-on-error=nobody")
         assert code == 0, out
 
 
@@ -362,22 +367,22 @@ class TestRuleBuilder:
 
     def test_anyone_builds_nothing(self):
         rules = self._rules(
-            {"allow_test_deletion": "anyone", "allow_soft_fail": "anyone"}
+            {"allow_test_deletion": "anyone", "allow_continue_on_error": "anyone"}
         )
-        assert "test_deletion" not in rules and "soft_fail" not in rules
+        assert "test_deletion" not in rules and "continue_on_error" not in rules
 
     def test_values(self):
         rules = self._rules(
-            {"allow_test_deletion": "humans", "allow_soft_fail": "nobody"}
+            {"allow_test_deletion": "humans", "allow_continue_on_error": "nobody"}
         )
         assert rules["test_deletion"].rule_id == "CC305"
         assert rules["test_deletion"].value == {
             "who": "humans",
             "patterns": DEFAULT_TEST_PATTERNS,
         }
-        assert rules["soft_fail"].rule_id == "CC306"
-        assert rules["soft_fail"].value == {"who": "nobody"}
-        assert rules["soft_fail"].suggest == "Remove it and fix what fails"
+        assert rules["continue_on_error"].rule_id == "CC306"
+        assert rules["continue_on_error"].value == {"who": "nobody"}
+        assert rules["continue_on_error"].suggest == "Remove it and fix what fails"
 
     @pytest.mark.parametrize("value", ["maybe", True, ["humans"]])
     def test_unknown_values_are_refused(self, value):

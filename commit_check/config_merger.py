@@ -111,7 +111,7 @@ def get_default_config() -> dict[str, Any]:
             "max_path_length": 0,
             "allow_test_deletion": "anyone",
             "test_patterns": DEFAULT_TEST_PATTERNS.copy(),
-            "allow_soft_fail": "anyone",
+            "allow_continue_on_error": "anyone",
         },
         "agent": {
             "enabled": False,
@@ -249,7 +249,7 @@ class ConfigMerger:
         "CCHK_FILES_MAX_PATH_LENGTH": ("files", "max_path_length", parse_int),
         "CCHK_FILES_ALLOW_TEST_DELETION": ("files", "allow_test_deletion", str),
         "CCHK_FILES_TEST_PATTERNS": ("files", "test_patterns", parse_list),
-        "CCHK_FILES_ALLOW_SOFT_FAIL": ("files", "allow_soft_fail", str),
+        "CCHK_FILES_ALLOW_CONTINUE_ON_ERROR": ("files", "allow_continue_on_error", str),
         # Agent section
         "CCHK_AGENT_ENABLED": ("agent", "enabled", parse_bool),
         "CCHK_AGENT_ALLOW_MCP_SERVERS": (
@@ -304,7 +304,7 @@ class ConfigMerger:
         "files_max_path_length": ("files", "max_path_length"),
         "files_allow_test_deletion": ("files", "allow_test_deletion"),
         "files_test_patterns": ("files", "test_patterns"),
-        "files_allow_soft_fail": ("files", "allow_soft_fail"),
+        "files_allow_continue_on_error": ("files", "allow_continue_on_error"),
         # Agent section
         "agent_enabled": ("agent", "enabled"),
         "agent_allow_mcp_servers": ("agent", "allow_mcp_servers"),

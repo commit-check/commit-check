@@ -592,7 +592,7 @@ class TestFilesConfig:
             "max_path_length": 0,
             "allow_test_deletion": "anyone",
             "test_patterns": DEFAULT_TEST_PATTERNS,
-            "allow_soft_fail": "anyone",
+            "allow_continue_on_error": "anyone",
         }
 
     @pytest.mark.benchmark
@@ -604,7 +604,7 @@ class TestFilesConfig:
         monkeypatch.setenv("CCHK_FILES_MAX_PATH_LENGTH", "200")
         monkeypatch.setenv("CCHK_FILES_ALLOW_TEST_DELETION", "humans")
         monkeypatch.setenv("CCHK_FILES_TEST_PATTERNS", "e2e/*,*.cy.ts")
-        monkeypatch.setenv("CCHK_FILES_ALLOW_SOFT_FAIL", "nobody")
+        monkeypatch.setenv("CCHK_FILES_ALLOW_CONTINUE_ON_ERROR", "nobody")
         config = ConfigMerger.parse_env_vars()
         assert config["files"] == {
             "max_size": "5MB",
@@ -612,5 +612,5 @@ class TestFilesConfig:
             "max_path_length": 200,
             "allow_test_deletion": "humans",
             "test_patterns": ["e2e/*", "*.cy.ts"],
-            "allow_soft_fail": "nobody",
+            "allow_continue_on_error": "nobody",
         }

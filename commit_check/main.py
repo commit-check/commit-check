@@ -693,7 +693,7 @@ def _get_parser() -> argparse.ArgumentParser:
     )
 
     files_group.add_argument(
-        "--files-allow-soft-fail",
+        "--files-allow-continue-on-error",
         type=str,
         default=None,
         choices=list(FILES_PERMISSIONS),

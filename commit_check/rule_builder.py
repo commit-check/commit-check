@@ -156,11 +156,11 @@ class ValidationRule:
 #: police, and what each says under ``humans``.
 _PERMISSION_KEYS = {
     "test_deletion": "allow_test_deletion",
-    "soft_fail": "allow_soft_fail",
+    "continue_on_error": "allow_continue_on_error",
 }
 _HUMANS_ONLY_ERRORS = {
     "test_deletion": "Only people may delete test files, and this commit is AI-assisted",
-    "soft_fail": "Only people may let a failing step pass, and this commit is AI-assisted",
+    "continue_on_error": "Only people may let a failing step pass, and this commit is AI-assisted",
 }
 
 
@@ -527,7 +527,7 @@ class RuleBuilder:
             "file_pattern": self._build_file_pattern_rule,
             "path_length": self._build_path_length_rule,
             "test_deletion": self._build_permission_rule,
-            "soft_fail": self._build_permission_rule,
+            "continue_on_error": self._build_permission_rule,
         }
         #: The [files] key each rule reads, for reporting unusable values.
         settings = {
