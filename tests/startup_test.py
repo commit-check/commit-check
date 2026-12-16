@@ -85,7 +85,9 @@ class TestImportCost:
         assert probe["catalog_compiled"] is False
 
     def test_import_compiles_few_regexes(self, probe):
-        assert probe["compiled"] <= MAX_IMPORT_COMPILES, probe["compiled"]
+        # Above 0: a probe that stopped seeing commit_check's frames would
+        # count nothing and pass.
+        assert 0 < probe["compiled"] <= MAX_IMPORT_COMPILES, probe["compiled"]
 
 
 class TestCatalogCompileCost:

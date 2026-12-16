@@ -24,11 +24,11 @@ on:
   # performance analysis in order to generate initial data.
   workflow_dispatch:
 
-# A newer push to the same pull request makes the older run moot. Runs on
-# main are never cancelled: each one is a baseline.
+# A newer push to a pull request cancels its older run. Other runs, such as
+# those on main, are grouped by commit, so none waits on or cancels another.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: true
 
 jobs:
   benchmarks:
