@@ -37,7 +37,7 @@ branch = true
 """
         with tempfile.NamedTemporaryFile(mode="wb", suffix=".toml", delete=False) as f:
             f.write(config_content)
-            f.flush()
+            f.close()
 
             try:
                 config = load_config(f.name)
@@ -220,7 +220,7 @@ value = "works"
 """
         with tempfile.NamedTemporaryFile(mode="wb", suffix=".toml", delete=False) as f:
             f.write(config_content)
-            f.flush()
+            f.close()
 
             try:
                 with open(f.name, "rb") as config_file:
@@ -242,7 +242,7 @@ missing closing bracket
 """
         with tempfile.NamedTemporaryFile(mode="wb", suffix=".toml", delete=False) as f:
             f.write(invalid_toml)
-            f.flush()
+            f.close()
 
             try:
                 with pytest.raises(ConfigError, match=r"[Ee]xpected") as excinfo:
@@ -267,7 +267,7 @@ test = true
 """
         with tempfile.NamedTemporaryFile(mode="wb", suffix=".toml", delete=False) as f:
             f.write(config_content)
-            f.flush()
+            f.close()
 
             try:
                 # Remove read permissions to simulate permission error
@@ -554,7 +554,8 @@ class TestInheritFromFailuresAreReported:
     def test_unreadable_local_path(self, capsys):
         result, err = self._resolve("/nonexistent/dir/parent.toml", capsys)
         assert result == self.LOCAL
-        assert "No such file" in err
+        # The OS's own words: POSIX and Windows phrase it differently.
+        assert "No such file" in err or "cannot find the path" in err
 
     def test_invalid_toml_in_local_parent(self, capsys, tmp_path):
         parent = tmp_path / "parent.toml"
@@ -753,7 +754,9 @@ subject_max_length = 72
                 with open(parent_path, "wb") as f:
                     f.write(parent_content)
 
-                local = local_content.replace(b"{parent_path}", parent_path.encode())
+                # Forward slashes: a Windows backslash is an escape in a TOML string.
+                parent_ref = Path(parent_path).as_posix().encode()
+                local = local_content.replace(b"{parent_path}", parent_ref)
                 with open("cchk.toml", "wb") as f:
                     f.write(local)
 
@@ -884,12 +887,16 @@ class TestRelativeInheritFrom:
         grandparent.write_text("[commit]\nsubject_min_length = 9\n")
         parent = tmp_path / "parent.toml"
         parent.write_text(
-            f'inherit_from = "{grandparent}"\n[commit]\nsubject_max_length = 50\n'
+            f'inherit_from = "{grandparent.as_posix()}"\n'
+            "[commit]\nsubject_max_length = 50\n"
         )
         result = _resolve_inherit_from({"inherit_from": str(parent)}, tmp_path)
         assert result == {"commit": {"subject_max_length": 50}}
         err = capsys.readouterr().err
-        assert f'inherit_from "{grandparent}" in the parent config "{parent}"' in err
+        assert (
+            f'inherit_from "{grandparent.as_posix()}" in the parent config "{parent}"'
+            in err
+        )
         assert "only one level of inherit_from is followed" in err
 
     def test_a_parent_not_loaded_is_collected(self, tmp_path, monkeypatch, capsys):

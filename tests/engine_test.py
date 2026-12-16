@@ -354,7 +354,7 @@ class TestCommitMessageValidator:
 
         with tempfile.NamedTemporaryFile(mode="w", delete=False) as f:
             f.write("fix: resolve issue")
-            f.flush()
+            f.close()
 
             try:
                 context = ValidationContext(commit_file=f.name)
