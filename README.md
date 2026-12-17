@@ -23,17 +23,21 @@
 
 </div>
 
-**Commit Check** is commit policy as code for teams and AI agents. It validates
-commit messages, branch names, authors, sign-offs, tags, committed files and AI
-attribution against one `cchk.toml` — in your commit hook, in CI, on every
-pull or merge request on GitHub, GitLab and Bitbucket, and inside your AI
-agent. When the fix is obvious, it hands you the line.
-
-**On GitHub?** [Install the Commit Check App](https://github.com/apps/commit-check)
-and every push and pull request gets a check run, with no workflow file. It is
-free for public repositories and personal accounts.
+**Commit Check** is commit policy as code for teams and AI agents. One
+`cchk.toml` checks commit messages, branch names, authors, sign-offs, tags,
+committed files and AI attribution — in your commit hook, in CI and inside
+your AI agent.
 
 ![commit-check demo](https://github.com/commit-check/commit-check/raw/main/assets/demo.gif)
+
+- **Zero config.** Conventional Commits and Conventional Branch out of the box.
+- **Fixes, not just errors.** Every failure names its rule and suggests the fix; when every slip in a message is mechanical, `--fix` rewrites it for you.
+- **AI-aware.** Forbid AI credit, or require an `Assisted-by:` disclosure, and give AI-assisted pull requests a smaller size cap.
+- **One policy, every forge.** The same file drives the pre-commit hook, GitHub, GitLab, Bitbucket and the MCP server.
+- **Built for tools.** `--format json` with stable rule IDs, an agent skill and a Python API.
+
+Used in CI by [more than 200 repositories](https://github.com/commit-check/commit-check-action#used-by),
+among them Apache, FreeBSD, JUnit, Cucumber and Texas Instruments.
 
 ## Quick start
 
@@ -42,12 +46,7 @@ pip install commit-check        # Python 3.11+
 commit-check --message --branch
 ```
 
-No config needed: out of the box it checks [Conventional Commits](https://www.conventionalcommits.org)
-and [Conventional Branch](https://conventionalbranch.org).
-
-### Use with pre-commit
-
-Stop bad commits before they exist. In `.pre-commit-config.yaml`:
+Or stop bad commits before they exist, in `.pre-commit-config.yaml`:
 
 ```yaml
 repos:
@@ -55,43 +54,36 @@ repos:
     rev: v2.28.0
     hooks:
       - id: check-message
+        args: [--fix]   # optional: rewrite a message whose every slip is mechanical
       - id: check-branch
 ```
 
-Add `args: [--fix]` to `check-message` and the hook corrects mechanical slips
-itself — a type's case, a missing colon — instead of rejecting the commit.
-The hooks for the other checks (`check-author-name`, `check-author-email`,
-`check-no-force-push`, `check-tag`, `check-files`) are listed in the
-[pre-commit guide](https://commit-check.com/guides/pre-commit/).
+Hooks for authors, tags, force pushes and files: [pre-commit guide](https://commit-check.com/guides/pre-commit/).
 
-### Everywhere else
+## Run it everywhere
 
-The same `cchk.toml` drives all of them:
-
-| Run it in | How |
+| Where | How |
 |---|---|
-| GitHub, no workflow | [Install the GitHub App](https://github.com/apps/commit-check) — one check run per commit |
-| GitHub Actions | `uses: commit-check/commit-check-action@v2` — see [commit-check-action](https://github.com/commit-check/commit-check-action) |
-| GitLab CI, Azure Pipelines | A job in the pipeline — see the [CI guide](https://commit-check.com/guides/other-ci/) |
-| Bitbucket Pipelines | The Commit Check pipe, one of Atlassian's [official pipes](https://bitbucket.org/product/features/pipelines/integrations) — see the [CI guide](https://commit-check.com/guides/other-ci/#bitbucket-pipelines) |
-| AI agents | The [agent skill](#agent-skill), `--format json`, the [Python API](#ai-native-usage), or the [MCP server](https://github.com/commit-check/commit-check-mcp) |
+| GitHub, no workflow | [Install the GitHub App](https://github.com/apps/commit-check) — free for public repositories |
+| GitHub Actions | [`commit-check/commit-check-action@v2`](https://github.com/commit-check/commit-check-action) |
+| GitLab CI, Azure Pipelines | [CI guide](https://commit-check.com/guides/other-ci/) |
+| Bitbucket Pipelines | The [Commit Check pipe](https://commit-check.com/guides/other-ci/#bitbucket-pipelines), one of Atlassian's official pipes |
+| AI agents | [Agent skill](#ai-native-usage), [MCP server](https://github.com/commit-check/commit-check-mcp) |
 
 ## What it checks
 
-| Check | Flag | Rules |
-|---|---|---|
-| Commit message — Conventional Commits, subject length, case and mood, WIP and fixup commits, body and its line length, sign-off | `--message` | CC001–CC012, CC018 |
-| AI attribution — forbid it, or require an `Assisted-by:` disclosure | `--message` | CC013–CC017 |
-| Author name and email | `--author-name` `--author-email` | CC101–CC102 |
-| Branch name — Conventional Branch, rebased onto a target | `--branch` | CC201–CC202 |
-| Force push | `--no-force-push` | CC301 |
-| Committed files — size, forbidden paths, path length, deleted tests, CI steps let fail | `--files` | CC302–CC306 |
-| Tag names — SemVer or your own pattern | `--tag` | CC401 |
-| AI declaration — the pull request description ticks one of the template's boxes | `--pr-body` `--ai-attribution-only` | CC501 |
-| Issue reference — the pull request description names the issue it is for | `--pr-body` | CC502 |
-| Description length — the pull request description says enough in the author's own words | `--pr-body` | CC503 |
-| Pull request size — how many files and lines it changes, with stricter caps when AI helped | `--pr-files` | CC504–CC505 |
-| Pull or merge request title — the message rules a one-line title can meet | `--pr-title` | CC001–CC010, CC013–CC016 |
+| Check | Rules |
+|---|---|
+| **Commit message**<br>`--message`<br>Conventional Commits, subject length, case and mood, WIP and fixup commits, body and its line length, sign-off | CC001–CC012, CC018 |
+| **AI attribution**<br>`--message`<br>Forbid it, or require an `Assisted-by:` disclosure | CC013–CC017 |
+| **Author name and email**<br>`--author-name`<br>`--author-email` | CC101–CC102 |
+| **Branch name**<br>`--branch`<br>Conventional Branch, rebased onto a target | CC201–CC202 |
+| **Force push**<br>`--no-force-push` | CC301 |
+| **Committed files**<br>`--files`<br>Size, forbidden paths, path length, deleted tests, CI steps let fail | CC302–CC306 |
+| **Tag name**<br>`--tag`<br>SemVer or your own pattern | CC401 |
+| **Pull or merge request title**<br>`--pr-title`<br>The message rules a one-line title can meet | CC001–CC010, CC013–CC016 |
+| **Pull request description**<br>`--pr-body`<br>Its AI attribution, one ticked AI declaration box, a named issue, enough in the author's own words | CC013–CC016, CC501–CC503 |
+| **Pull request size**<br>`--pr-files`<br>How many files and lines it changes, with stricter caps when AI helped | CC504–CC505 |
 
 Every rule, with examples: [commit-check.com/rules](https://commit-check.com/rules/)
 
@@ -112,7 +104,7 @@ conventional_branch = true
 
 - **Roll out gently:** `warn = ["CC003"]` reports a rule in full without failing the run.
 - **One policy per organization:** `inherit_from = "github:my-org/.github:cchk.toml"` — see [organization config](https://commit-check.com/guides/organization/).
-- **Override anywhere:** every key has a CLI flag and a `CCHK_*` environment variable.
+- **Override anywhere:** most keys also have a CLI flag and a `CCHK_*` environment variable; the reference below lists them.
 - **Editor support:** the schema is on [SchemaStore](https://www.schemastore.org/), so VS Code and JetBrains autocomplete `cchk.toml`.
 
 <details>
@@ -181,104 +173,36 @@ Output and appearance are per-run flags, not configuration: `--format json`,
 
 ## AI-native usage
 
-`--format json` gives each check a stable rule ID, the value it saw and a
-suggestion — plus the corrected value itself when the correction is
-mechanical, so an agent can apply it without interpreting anything:
+`--format json` gives each finding a stable rule ID, the value it saw, a
+suggestion and, when the correction is mechanical, the fix itself:
 
-```bash
-echo "Fix: add streaming support" | commit-check -m --format json
+```console
+$ echo "Fix: add streaming support" | commit-check -m --format json
 ```
 
-The failing entry of its `checks` array:
+The failing entry of its `checks` array, shortened:
 
 ```json
 {
   "rule_id": "CC001",
-  "check": "message",
   "status": "fail",
   "value": "Fix: add streaming support",
-  "error": "The commit message should follow Conventional Commits. See https://www.conventionalcommits.org",
-  "suggest": "Use \"fix: add streaming support\"",
   "fix": "fix: add streaming support",
-  "docs_url": "https://commit-check.com/rules/#cc001",
-  "reason": ""
+  "docs_url": "https://commit-check.com/rules/#cc001"
 }
 ```
 
-A check that did not run has status `skip`, and `reason` says why when the
-author is on an `ignore_authors` list: `"author dependabot[bot] is in [commit].ignore_authors"`.
-The top-level `status` is `skip` when every check skipped, or when no check
-ran at all; the exit code is still `0`.
+- **Agent skill:** teaches Claude Code, Copilot, Codex, Cursor and others to follow your `cchk.toml` and never skip the hook:
 
-A setting that is not in force, such as a misspelt key, an `inherit_from` that
-could not be loaded, a `[files]` value that cannot be used or an unknown
-`CCHK_*` variable, is printed on stderr and also listed in `notices`, which is
-empty when there are none:
+  ```bash
+  npx skills add https://github.com/commit-check/commit-check --skill commit-check
+  ```
 
-```json
-"notices": [
-  {
-    "setting": "[commit] subject_max_lenght",
-    "message": "unknown setting [commit] subject_max_lenght is ignored; did you mean subject_max_length?"
-  }
-]
-```
+- **MCP server:** [commit-check-mcp](https://github.com/commit-check/commit-check-mcp).
+- **Python API:** `from commit_check.api import validate_message` — see [Python API](https://commit-check.com/guides/python-api/).
+- **Exit codes:** `0` passed, or every check skipped · `1` a check failed · `2` the run could not start, such as bad usage or an invalid config ([why](https://commit-check.com/troubleshoot/#exit-codes)). A skipped run validated nothing: read `status`, not only the exit code.
 
-With a message checked, the output also has `ai_tools`: the AI tools found by
-their known signatures in the message (and by a commit's author), under any
-`ai_attribution` policy. `--ai-attribution-only` runs only the AI rules (CC013 to CC016),
-for text that is not a commit message, such as a pull request description.
-With `[pull_request] ai_declaration_checkboxes` set, it also checks that the
-description ticks exactly one of those boxes (CC501).
-Under the default `ai_attribution = "ignore"` no AI rule runs. Without
-`ai_declaration_checkboxes` no check runs at all, so the status is `skip` and
-only `ai_tools` reports what was found; set `forbid` or `disclose` to enforce
-a policy:
-
-```bash
-commit-check --ai-attribution-only --format json < pr-description.md
-```
-
-`--pr-body` runs every rule a description can meet: the AI rules above and,
-when `[pull_request]` turns them on, the issue reference (CC502) and the
-length (CC503).
-
-Validate a commit message with the Python API, without a subprocess:
-
-```python
-from commit_check.api import validate_message
-
-validate_message("feat: add streaming support")["status"]  # "pass"
-```
-
-`commit_check.api` also has `validate_branch`, `validate_author`,
-`validate_tag`, `validate_push` and `validate_all`, all returning the same
-shape. Unlike the CLI they do not read `cchk.toml`: pass the policy as a
-`config` dict. The [Python API](https://commit-check.com/guides/python-api/)
-page covers each function and how to load a repository's file.
-
-Exit codes: `0` passed · `1` a check failed · `2` nothing was checked — bad
-usage, or a config that is missing, is not valid TOML, names an unknown rule,
-holds a regex that does not compile or gives a `[commit]` or `[branch]` setting
-a value of the wrong type (`subject_max_length = "abc"`, or the same in its
-`CCHK_*` variable), a commit message file that is not there, or git cannot read the
-repository (not a repository, or "dubious ownership"). A `[files]` value it
-cannot use turns that rule off with a notice instead. `--dry-run` reports everything and exits `0`. More output formats: [examples](https://commit-check.com/example/).
-
-### Agent skill
-
-[`skills/commit-check`](https://github.com/commit-check/commit-check/blob/main/skills/commit-check/SKILL.md) teaches a coding agent
-to read the project's `cchk.toml`, check a message before it commits, follow
-the AI attribution policy and never skip the hook. It uses the
-[Agent Skills](https://agentskills.io) format, which Claude Code, GitHub
-Copilot, Codex, Cursor and others load:
-
-```bash
-npx skills add https://github.com/commit-check/commit-check --skill commit-check
-```
-
-Or copy the folder into your agent's skills directory, such as
-`.claude/skills/commit-check/` for Claude Code.
+Every JSON field, `notices` and `ai_tools` included: [Reading the JSON](https://commit-check.com/example/#reading-the-json).
 
 ## Why Commit Check
 
@@ -292,7 +216,7 @@ Or copy the folder into your agent's skills directory, such as
 | JSON output, Python API, MCP | ✅ | ❌ | ❌ |
 
 \*Push rulesets need a Team or Enterprise plan for private repositories.
-The full comparison, including YACC and custom hooks: [commit-check.com/compare](https://commit-check.com/compare/tools/)
+The full comparison: [commit-check.com/compare](https://commit-check.com/compare/tools/)
 
 ## Show that you use it
 
@@ -306,10 +230,8 @@ The full comparison, including YACC and custom hooks: [commit-check.com/compare]
 
 Questions and ideas go to [Discussions](https://github.com/commit-check/commit-check/discussions),
 bugs to [Issues](https://github.com/commit-check/commit-check/issues).
-Releases follow [Semantic Versioning](https://semver.org/). Released under the
-[MIT License](https://github.com/commit-check/commit-check/blob/main/LICENSE).
-
-Thanks to everyone who has contributed. Want to join them? Start with
-[CONTRIBUTING.md](https://github.com/commit-check/commit-check/blob/main/CONTRIBUTING.md).
+New here? Start with [CONTRIBUTING.md](https://github.com/commit-check/commit-check/blob/main/CONTRIBUTING.md).
 
 [![Contributors](https://contrib.rocks/image?repo=commit-check/commit-check)](https://github.com/commit-check/commit-check/graphs/contributors)
+
+Released under the [MIT License](https://github.com/commit-check/commit-check/blob/main/LICENSE). Releases follow [Semantic Versioning](https://semver.org/).

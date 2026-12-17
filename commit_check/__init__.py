@@ -1,19 +1,12 @@
-"""The commit-check package's base module.
-
-Exports:
-        PASS / FAIL exit codes
-        ANSI color constants
-        __version__ (package version)
+"""Defaults shared across commit-check: commit and branch types, tag and
+subject patterns, AI attribution policies, the ANSI colors, and
+``__version__``, looked up on first use.
 """
 
 import os
 import sys
 from functools import lru_cache
 from typing import TYPE_CHECKING
-
-# Exit codes used across the package
-PASS = 0
-FAIL = 1
 
 
 def supports_color() -> bool:
@@ -94,7 +87,7 @@ DEFAULT_BRANCH_TYPES = [
     "copilot",
     "cursor",
     # VS Code's Agents window hard-codes this prefix and users cannot change
-    # it; the spec will accept it as an alias of "ai"
+    # it. Proposed as an alias of "ai" in the spec, not adopted yet
     # (https://github.com/conventional-branch/conventional-branch/issues/196).
     "agents",
     # Automation/bot prefixes
@@ -176,9 +169,9 @@ DEFAULT_BOOLEAN_RULES = {
 #: a missing trailer is not read as "no AI".
 AI_ATTRIBUTION_POLICIES = ("ignore", "forbid", "disclose", "require")
 DEFAULT_AI_ATTRIBUTION = "ignore"
-# The trailers that disclose AI assistance under "disclose": Assisted-by is
-# the Linux kernel's, Fedora's and FluxCD's; Generated-by is the Apache
-# Software Foundation's.
+# The trailers that disclose AI assistance under "disclose" and "require":
+# Assisted-by is the Linux kernel's, Fedora's and FluxCD's; Generated-by is
+# the Apache Software Foundation's.
 DEFAULT_AI_DISCLOSURE_TRAILERS = ["Assisted-by", "Generated-by"]
 # A regex the disclosure's value must match; empty accepts any non-empty value.
 DEFAULT_AI_DISCLOSURE_PATTERN = ""

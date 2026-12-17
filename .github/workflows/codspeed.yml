@@ -24,10 +24,16 @@ on:
   # performance analysis in order to generate initial data.
   workflow_dispatch:
 
+# A newer push to a pull request cancels its older run. Other runs, such as
+# those on main, each get a group of their own, so none cancels another.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
   benchmarks:
     name: Run benchmarks
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     strategy:
       fail-fast: false
       matrix:

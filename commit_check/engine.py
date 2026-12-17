@@ -1,4 +1,5 @@
-"""Clean validation engine following SOLID principles."""
+"""The validators, one per rule, and the engine that runs them and prints
+or collects their findings."""
 
 from __future__ import annotations
 
@@ -51,6 +52,7 @@ from commit_check.fixes import (
 )
 from commit_check.imperatives import IMPERATIVES, NON_IMPERATIVE_LOOKALIKES
 from commit_check.rule_builder import ValidationRule
+from commit_check.rules_catalog import display_name
 from commit_check.util import (
     _print_failure,
     ci_source_commit,
@@ -276,10 +278,8 @@ def overall_status(statuses: Iterable[str]) -> str:
     (``validate_author`` with both inputs, ``validate_all``) which merge
     already-serialised check dicts.
 
-    That breadth is the point. This rule had been copied into four places,
-    and each copy defaulted to ``"pass"`` for anything that was not a
-    failure — which is how a fully skipped run kept reporting success even
-    after the skip status existed.
+    That breadth is the point: one rule, so no caller can read a fully
+    skipped run as a pass.
 
     ``"skip"`` requires that *every* check skipped: a single real verdict
     means something was actually validated. A run with no checks at all
@@ -1622,7 +1622,7 @@ def _body_without_trailers(message: str) -> str:
     """The body of *message*: what follows the subject, minus the trailer block.
 
     ``git commit -s`` adds a ``Signed-off-by:`` line, so a message with only
-    trailers after its subject used to count as having a body.
+    trailers after its subject has no body.
     """
     paragraphs = [
         p.strip() for p in re.split(r"\n[ \t]*\n", message.strip()) if p.strip()
@@ -3002,9 +3002,9 @@ def _quotes(message: str, check: str, value: str) -> bool:
 def _shared_message(blocks: list[tuple[dict, str]]) -> str | None:
     """The commit message to quote once above the failure blocks, if any.
 
-    When two or more message rules fail, each block used to repeat the
-    message after its rule name. Quoting it once reads like a diff: the
-    message, then what is wrong with it. Rules that report something else
+    When two or more message rules fail, the message is quoted once rather
+    than in every block. It reads like a diff: the message, then what is
+    wrong with it. Rules that report something else
     (an AI tool's name, a branch) keep their own value on their own line.
     """
     candidates = [
@@ -3158,11 +3158,11 @@ class ValidationEngine:
             if result == ValidationResult.SKIP:
                 reason = validator._skip_reason
                 skipped.append(
-                    rule.check.replace("_", "-") + (f" ({reason})" if reason else "")
+                    display_name(rule.check) + (f" ({reason})" if reason else "")
                 )
             elif result == ValidationResult.FAIL:
                 if rule.severity == "warn":
-                    warned.append(rule.check.replace("_", "-"))
+                    warned.append(display_name(rule.check))
                 else:
                     failed.append(rule.check)
 
@@ -3218,8 +3218,8 @@ class ValidationEngine:
         """Name the skipped and the warning checks on stderr."""
         if skipped:
             # A skipped check validated nothing, and a silent skip is
-            # indistinguishable from a pass — which is how a merge commit at
-            # HEAD once let a whole run report success having read nothing.
+            # indistinguishable from a pass: a merge commit at HEAD would let
+            # a whole run report success having read nothing.
             # One line, stderr, so scripts parsing stdout are unaffected.
             print(
                 f"⊘ skipped (not validated): {', '.join(skipped)}",

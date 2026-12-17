@@ -123,9 +123,9 @@ def get_default_config() -> dict[str, Any]:
     }
 
 
-#: Read from the same file, but not as defaults: ``warn`` and
-#: ``[pull_request] ai_declaration_checkboxes`` by the rule builder, ``[jira]`` and
-#: the rest of ``[pull_request]`` by the GitHub App.
+#: Read from the same file, but not as defaults: ``warn`` by the rule
+#: builder, ``[jira]`` by the GitHub App, and ``[pull_request]`` by both
+#: (see ``_OTHER_SETTINGS``).
 _OTHER_KEYS = frozenset({"warn", "jira", "pull_request"})
 
 #: Of those, the ones whose contents are not checked here: ``warn`` is a
@@ -194,7 +194,7 @@ def _unknown_settings(config: dict[str, Any]) -> list[tuple[str, str]]:
 def unknown_setting_warnings(config: dict[str, Any]) -> list[str]:
     """One line per setting in a config file that nothing reads.
 
-    A misspelt key used to be ignored in silence, leaving its rule off.
+    A misspelt key would otherwise leave its rule off without a word.
     """
     return [f"⚠ {message}" for _setting, message in _unknown_settings(config)]
 

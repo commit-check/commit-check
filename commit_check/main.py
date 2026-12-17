@@ -1,4 +1,5 @@
-"""Modern commit-check CLI with clean architecture and TOML support."""
+"""The ``commit-check`` command: parses its options, works out what to
+check and where the text comes from, and runs the engine."""
 
 from __future__ import annotations
 
@@ -352,6 +353,17 @@ def _get_parser() -> argparse.ArgumentParser:
     )
 
     check_group.add_argument(
+        "--no-force-push",
+        help="check that no force push is being performed (uses pre-push hook stdin when available, otherwise checks the current branch against its upstream)",
+        action="store_true",
+        required=False,
+    )
+
+    output_group = parser.add_argument_group(
+        "output options", "How the findings are reported, and what a failure does"
+    )
+
+    output_group.add_argument(
         "-d",
         "--dry-run",
         help="run every check and print the findings, but exit 0 even when "
@@ -360,7 +372,7 @@ def _get_parser() -> argparse.ArgumentParser:
         required=False,
     )
 
-    parser.add_argument(
+    output_group.add_argument(
         "--fix",
         help="rewrite the commit message file when every failed message check "
         "has a mechanical fix, such as a type's case or a missing colon",
@@ -368,14 +380,7 @@ def _get_parser() -> argparse.ArgumentParser:
         required=False,
     )
 
-    check_group.add_argument(
-        "--no-force-push",
-        help="check that no force push is being performed (uses pre-push hook stdin when available, otherwise checks the current branch against its upstream)",
-        action="store_true",
-        required=False,
-    )
-
-    check_group.add_argument(
+    output_group.add_argument(
         "--format",
         choices=["text", "json"],
         default="text",
@@ -385,14 +390,14 @@ def _get_parser() -> argparse.ArgumentParser:
         "'json' for machine-readable JSON (useful for AI agents and tooling)",
     )
 
-    check_group.add_argument(
+    output_group.add_argument(
         "--no-banner",
         action="store_true",
         default=False,
         help="suppress the one-line rejection header on failure",
     )
 
-    check_group.add_argument(
+    output_group.add_argument(
         "--compact",
         action="store_true",
         default=False,

@@ -37,9 +37,8 @@ def display_name(check: str) -> str:
     how the rules reference titles each rule, so a name printed to a terminal
     can be searched for there verbatim.
 
-    Every text surface goes through here so the two forms cannot drift apart
-    again — the compact output once printed the config key while the default
-    output printed this one.
+    Every text surface goes through here so the two forms cannot drift
+    apart.
     """
     return check.replace("_", "-")
 
