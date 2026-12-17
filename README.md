@@ -31,13 +31,13 @@ your AI agent.
 ![commit-check demo](https://github.com/commit-check/commit-check/raw/main/assets/demo.gif)
 
 - **Zero config.** Conventional Commits and Conventional Branch out of the box.
-- **Fixes, not just errors.** Every failure names its rule and suggests the fix; `--fix` corrects the mechanical slips itself.
+- **Fixes, not just errors.** Every failure names its rule and suggests the fix; when every slip in a message is mechanical, `--fix` rewrites it for you.
 - **AI-aware.** Forbid AI credit, or require an `Assisted-by:` disclosure, and give AI-assisted pull requests a smaller size cap.
 - **One policy, every forge.** The same file drives the pre-commit hook, GitHub, GitLab, Bitbucket and the MCP server.
 - **Built for tools.** `--format json` with stable rule IDs, an agent skill and a Python API.
 
-Used in CI by Apache, FreeBSD, JUnit, Cucumber, Texas Instruments and
-[200+ more repositories](https://github.com/commit-check/commit-check-action#used-by).
+Used in CI by [more than 200 repositories](https://github.com/commit-check/commit-check-action#used-by),
+among them Apache, FreeBSD, JUnit, Cucumber and Texas Instruments.
 
 ## Quick start
 
@@ -54,7 +54,7 @@ repos:
     rev: v2.28.0
     hooks:
       - id: check-message
-        args: [--fix]   # optional: correct a type's case or a missing colon
+        args: [--fix]   # optional: rewrite a message whose every slip is mechanical
       - id: check-branch
 ```
 
@@ -74,16 +74,16 @@ Hooks for authors, tags, force pushes and files: [pre-commit guide](https://comm
 
 | Check | Rules |
 |---|---|
-| **Commit message** `--message`<br>Conventional Commits, subject length, case and mood, WIP and fixup commits, body and its line length, sign-off | CC001–CC012, CC018 |
-| **AI attribution** `--message`<br>Forbid it, or require an `Assisted-by:` disclosure | CC013–CC017 |
-| **Author name and email** `--author-name` `--author-email` | CC101–CC102 |
-| **Branch name** `--branch`<br>Conventional Branch, rebased onto a target | CC201–CC202 |
-| **Force push** `--no-force-push` | CC301 |
-| **Committed files** `--files`<br>Size, forbidden paths, path length | CC302–CC304 |
-| **Tag name** `--tag`<br>SemVer or your own pattern | CC401 |
-| **Pull or merge request title** `--pr-title`<br>The message rules a one-line title can meet | CC001–CC010, CC013–CC016 |
-| **Pull request description** `--pr-body`<br>Ticks one AI declaration box, names its issue, says enough in the author's own words | CC501–CC503 |
-| **Pull request size** `--pr-files`<br>How many files and lines it changes, with stricter caps when AI helped | CC504–CC505 |
+| **Commit message**<br>`--message`<br>Conventional Commits, subject length, case and mood, WIP and fixup commits, body and its line length, sign-off | CC001–CC012, CC018 |
+| **AI attribution**<br>`--message`<br>Forbid it, or require an `Assisted-by:` disclosure | CC013–CC017 |
+| **Author name and email**<br>`--author-name`<br>`--author-email` | CC101–CC102 |
+| **Branch name**<br>`--branch`<br>Conventional Branch, rebased onto a target | CC201–CC202 |
+| **Force push**<br>`--no-force-push` | CC301 |
+| **Committed files**<br>`--files`<br>Size, forbidden paths, path length | CC302–CC304 |
+| **Tag name**<br>`--tag`<br>SemVer or your own pattern | CC401 |
+| **Pull or merge request title**<br>`--pr-title`<br>The message rules a one-line title can meet | CC001–CC010, CC013–CC016 |
+| **Pull request description**<br>`--pr-body`<br>Its AI attribution, one ticked AI declaration box, a named issue, enough in the author's own words | CC013–CC016, CC501–CC503 |
+| **Pull request size**<br>`--pr-files`<br>How many files and lines it changes, with stricter caps when AI helped | CC504–CC505 |
 
 Every rule, with examples: [commit-check.com/rules](https://commit-check.com/rules/)
 
@@ -175,6 +175,8 @@ suggestion and, when the correction is mechanical, the fix itself:
 $ echo "Fix: add streaming support" | commit-check -m --format json
 ```
 
+The failing entry of its `checks` array, shortened:
+
 ```json
 {
   "rule_id": "CC001",
@@ -185,10 +187,15 @@ $ echo "Fix: add streaming support" | commit-check -m --format json
 }
 ```
 
-- **Agent skill:** `npx skills add https://github.com/commit-check/commit-check --skill commit-check` teaches Claude Code, Copilot, Codex, Cursor and others to follow your `cchk.toml` and never skip the hook.
+- **Agent skill:** teaches Claude Code, Copilot, Codex, Cursor and others to follow your `cchk.toml` and never skip the hook:
+
+  ```bash
+  npx skills add https://github.com/commit-check/commit-check --skill commit-check
+  ```
+
 - **MCP server:** [commit-check-mcp](https://github.com/commit-check/commit-check-mcp).
 - **Python API:** `from commit_check.api import validate_message` — see [Python API](https://commit-check.com/guides/python-api/).
-- **Exit codes:** `0` passed · `1` a check failed · `2` nothing was checked ([why](https://commit-check.com/troubleshoot/#exit-codes)).
+- **Exit codes:** `0` passed, or every check skipped · `1` a check failed · `2` the run could not start, such as bad usage or an invalid config ([why](https://commit-check.com/troubleshoot/#exit-codes)). A skipped run validated nothing: read `status`, not only the exit code.
 
 Every JSON field, `notices` and `ai_tools` included: [Reading the JSON](https://commit-check.com/example/#reading-the-json).
 
