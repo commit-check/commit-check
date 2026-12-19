@@ -209,11 +209,12 @@ class TestEndToEnd:
         code, _out = _run(monkeypatch, capsys, config=config)
         assert code == 2
 
-    def test_ignored_author_is_skipped(self, repo, monkeypatch, capsys):
+    def test_ignored_authors_are_checked_too(self, repo, monkeypatch, capsys):
         _price_fix(repo)
         config = ALL_OFF + '[commit]\nignore_authors = ["Dev"]\n'
         code, out = _run(monkeypatch, capsys, config=config)
-        assert code == 0, out
+        assert code == 1
+        assert "CC305" in out and "CC306" in out
 
 
 class TestDeletion:

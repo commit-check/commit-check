@@ -11,7 +11,7 @@ import sys
 import unicodedata
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from difflib import SequenceMatcher
 from enum import IntEnum
 from fnmatch import fnmatchcase
@@ -1231,9 +1231,8 @@ def _ai_assisted(rev: str) -> bool:
 
 class _PermissionValidator(FilesValidator):
     """CC305 and CC306: a change no commit may make, or, with ``ai_only``
-    in the rule's value, no AI-assisted commit. Judged commit by commit; a
-    commit whose author or a co-author is in ``[commit] ignore_authors`` is
-    not judged, nor is one whose changes cannot be read.
+    in the rule's value, no AI-assisted commit. Judged commit by commit,
+    whoever the author; a commit whose changes cannot be read is not judged.
     """
 
     #: What commit *rev* changes that the rule stops, one string each, or
@@ -1249,10 +1248,6 @@ class _PermissionValidator(FilesValidator):
         unread: list[str] = []
         judged = 0
         for rev in revs:
-            # Each commit by its own author and message, not what was piped.
-            commit = replace(context, rev=rev, stdin_text=None, commit_file=None)
-            if self._author_in_ignore_list(commit):
-                continue
             findings = self._findings(rev)
             if findings is None:
                 unread.append(rev)
