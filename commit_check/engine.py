@@ -12,6 +12,7 @@ import unicodedata
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
+from difflib import SequenceMatcher
 from enum import IntEnum
 from fnmatch import fnmatchcase
 from typing import ClassVar
@@ -24,8 +25,16 @@ from commit_check import (
     GIT_REVERT_SUBJECT_PATTERN,
     ai_policy,
 )
+from commit_check.agent_config import (
+    _YAML_PROPERTIES,
+    Finding,
+    _indent,
+    _yaml_entry,
+    _yaml_scalar,
+    find_settings,
+    is_allowed,
+)
 from commit_check.agent_config import MAX_FILE_SIZE as MAX_AGENT_FILE_SIZE
-from commit_check.agent_config import Finding, find_settings, is_allowed
 from commit_check.agent_config import load_settings as load_agent_settings
 from commit_check.ai_signatures import (
     detect_ai_author,
@@ -53,9 +62,11 @@ from commit_check.util import (
     fetch_upstream_ref,
     format_size,
     get_branch_name,
+    get_changed_paths,
     get_commit_author_identity,
     get_commit_files,
     get_commit_info,
+    get_deleted_files,
     get_file_text,
     get_git_config_value,
     get_git_remotes,
@@ -1036,12 +1047,13 @@ class TagValidator(BaseValidator):
 class FilesValidator(BaseValidator):
     """Validates metadata about the files a commit touches.
 
-    One class serves the three file rules — size limit, prohibited path
-    patterns, path length — branching on the rule's check name. Only the
-    paths and sizes recorded in the commit are read, never file contents:
-    content scanning is a different tool's job. A commit touching no files
-    (or an unresolvable revision) is a skip. The agent config rules, which
-    do read contents, are :class:`AgentConfigValidator`.
+    One class serves three file rules — size limit, prohibited path
+    patterns, path length — branching on the rule's check name. The
+    ``[files]`` rules read the paths and sizes recorded in the commit, and
+    CC306 also the lines a commit adds to or removes from CI config files;
+    never source code: content scanning is a different tool's job. A commit
+    touching no files (or an unresolvable revision) is a skip. The agent
+    config rules, which do read contents, are :class:`AgentConfigValidator`.
     """
 
     @staticmethod
@@ -1139,8 +1151,19 @@ class FilesValidator(BaseValidator):
             return self._validate_path_lengths(files)
         return ValidationResult.PASS
 
+    #: Report every offender, one a line, rather than the first and a count.
+    #: For findings that are often in different files: showing one would
+    #: have the reader fix them one run at a time.
+    _list_offenders = False
+
     def _fail(self, offenders: list[str]) -> ValidationResult:
-        """Report the first offender, with a count when there are more."""
+        """Report the offenders: see :attr:`_list_offenders`."""
+        if self._list_offenders:
+            value = "\n".join(offenders)
+            self._checked_value = value
+            head = f"{len(offenders)} settings" if len(offenders) > 1 else None
+            self._print_failure(value, head=head)
+            return ValidationResult.FAIL
         value = offenders[0]
         if len(offenders) > 1:
             value += f" (+{len(offenders) - 1} more)"
@@ -1165,18 +1188,7 @@ class FilesValidator(BaseValidator):
         patterns = self.rule.value or []
         offenders = []
         for path, _ in files:
-            basename = path.rsplit("/", 1)[-1]
-            hit = next(
-                (
-                    pattern
-                    for pattern in patterns
-                    # A bare pattern like *.pem should catch the file at any
-                    # depth, so the basename is matched alongside the full
-                    # path.
-                    if fnmatchcase(path, pattern) or fnmatchcase(basename, pattern)
-                ),
-                None,
-            )
+            hit = _matching_pattern(path, patterns)
             if hit:
                 offenders.append(f"{path} (pattern {hit})")
         if offenders:
@@ -1193,6 +1205,161 @@ class FilesValidator(BaseValidator):
         return ValidationResult.PASS
 
 
+def _matching_pattern(path: str, patterns: list[str]) -> str | None:
+    """The first of *patterns* that *path* matches, or ``None``."""
+    basename = path.rsplit("/", 1)[-1]
+    return next(
+        (
+            pattern
+            for pattern in patterns
+            # A bare pattern like *.pem should catch the file at any depth,
+            # so the basename is matched alongside the full path.
+            if fnmatchcase(path, pattern) or fnmatchcase(basename, pattern)
+        ),
+        None,
+    )
+
+
+def _ai_assisted(rev: str) -> bool:
+    """Whether commit *rev* has an AI signature or an AI author, as CC013
+    and CC017 find them."""
+    name, email = get_commit_author_identity(rev)
+    return has_ai_signature(get_commit_info("B", rev)) or bool(
+        detect_ai_author(name, email)
+    )
+
+
+class _PermissionValidator(FilesValidator):
+    """CC305 and CC306: a change no commit may make, or, with ``ai_only``
+    in the rule's value, no AI-assisted commit. Judged commit by commit,
+    whoever the author; a commit whose changes cannot be read is not judged.
+    """
+
+    #: What commit *rev* changes that the rule stops, one string each, or
+    #: ``None`` when the commit cannot be read.
+    _findings: Callable[[str], list[str] | None]
+
+    def validate(self, context: ValidationContext) -> ValidationResult:
+        revs = self._revs_to_check(context)
+        if revs is None:
+            return ValidationResult.SKIP
+        ai_only = self.rule.value["ai_only"]
+        offenders: list[str] = []
+        unread: list[str] = []
+        judged = 0
+        for rev in revs:
+            findings = self._findings(rev)
+            if findings is None:
+                unread.append(rev)
+                continue
+            judged += 1
+            if findings and not (ai_only and not _ai_assisted(rev)):
+                offenders.extend(f for f in findings if f not in offenders)
+        if offenders:
+            return self._fail(offenders)
+        if unread:
+            self._skip_reason = f"could not read {', '.join(unread)}"
+        if not judged:
+            return ValidationResult.SKIP
+        self._checked_value = f"{judged} commit(s)"
+        if unread:
+            self._checked_value += f"; {self._skip_reason}"
+        return ValidationResult.PASS
+
+
+class DeletedTestValidator(_PermissionValidator):
+    """Fails a commit that deletes a test file (CC305). A rename is not a
+    deletion."""
+
+    def _findings(self, rev: str) -> list[str] | None:
+        deleted = get_deleted_files(rev)
+        if deleted is None:
+            return None
+        patterns = self.rule.value["patterns"]
+        return [p for p in deleted if _matching_pattern(p, patterns)]
+
+
+def _continue_on_error_key(path: str) -> str | None:
+    """The setting that lets a failing step pass in *path*, when *path* is
+    a CI config file CC306 reads: a GitHub Actions workflow or
+    ``.gitlab-ci.yml``."""
+    if path == ".gitlab-ci.yml":
+        return "allow_failure"
+    folder, _, name = path.rpartition("/")
+    if folder == ".github/workflows" and name.endswith((".yml", ".yaml")):
+        return "continue-on-error"
+    return None
+
+
+def _set_to_true(lines: list[str], key: str) -> list[int]:
+    """The numbers, from 1, of the YAML *lines* that set *key* to true.
+
+    Quotes and a comment are allowed; an expression, a mapping and text in
+    a block scalar (a ``run: |`` script) are not a setting.
+    """
+    found = []
+    block = None  # the column of the key whose block scalar this line is in
+    for number, line in enumerate(lines, 1):
+        if block is not None:
+            if not line.strip() or _indent(line) > block:
+                continue
+            block = None
+        entry = _yaml_entry(line)
+        if entry is None:
+            continue
+        name, rest, _ = entry
+        if re.match(rf"\s*{_YAML_PROPERTIES}[|>]", rest):
+            block = len(line) - len(line.lstrip(" -"))
+        elif name == key and (_yaml_scalar(rest) or "").lower() == "true":
+            found.append(number)
+    return found
+
+
+class ContinueOnErrorValidator(_PermissionValidator):
+    """Fails a commit that lets a failing CI step pass (CC306):
+    ``continue-on-error: true`` in a GitHub Actions workflow,
+    ``allow_failure: true`` in ``.gitlab-ci.yml``.
+
+    A file is read as committed and as its first parent had it, under its
+    old name when the commit renamed it. It fails when it has more such
+    settings than before, and the lines the commit added are reported, so
+    a setting that only moved, or a renamed file, passes.
+    """
+
+    _list_offenders = True
+
+    def _findings(self, rev: str) -> list[str] | None:
+        changes = get_changed_paths(rev)
+        if changes is None:
+            return None
+        findings = []
+        for old_path, path in changes:
+            key = _continue_on_error_key(path)
+            if key is None:
+                continue
+            before = get_file_text(f"{rev}^", old_path) if old_path else ""
+            after = get_file_text(rev, path)
+            if before is None or after is None:
+                return None
+            old, new = before.splitlines(), after.splitlines()
+            settings = _set_to_true(new, key)
+            if len(settings) <= len(_set_to_true(old, key)):
+                continue
+            added = {
+                j + 1
+                for tag, _, _, j1, j2 in SequenceMatcher(
+                    None, old, new, autojunk=False
+                ).get_opcodes()
+                if tag in ("insert", "replace")
+                for j in range(j1, j2)
+            }
+            # A line can turn into a setting without being touched, when a
+            # block scalar above it ends sooner: then all of them are shown.
+            numbers = [n for n in settings if n in added] or settings
+            findings += [f"{key}: true at {path}:{n}" for n in numbers]
+        return findings
+
+
 class AgentConfigValidator(FilesValidator):
     """Validates the agent config files a commit touches (CC601 to CC604).
 
@@ -1202,17 +1369,7 @@ class AgentConfigValidator(FilesValidator):
     touches files but no agent config file passes.
     """
 
-    def _fail(self, offenders: list[str]) -> ValidationResult:
-        """Report every finding, one a line.
-
-        They are often in different files; showing one and a count of the
-        rest would have the reader fix them one run at a time.
-        """
-        value = "\n".join(offenders)
-        self._checked_value = value
-        head = f"{len(offenders)} settings" if len(offenders) > 1 else None
-        self._print_failure(value, head=head)
-        return ValidationResult.FAIL
+    _list_offenders = True
 
     def _findings(
         self, context: ValidationContext, rev: str, path: str, size: int
@@ -2945,6 +3102,8 @@ class ValidationEngine:
         "file_size": FilesValidator,
         "file_pattern": FilesValidator,
         "path_length": FilesValidator,
+        "test_deletion": DeletedTestValidator,
+        "continue_on_error": ContinueOnErrorValidator,
         "agent_mcp_auto_approve": AgentConfigValidator,
         "agent_api_endpoint": AgentConfigValidator,
         "agent_full_access": AgentConfigValidator,

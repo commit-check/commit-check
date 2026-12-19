@@ -18,6 +18,7 @@ from commit_check import (
     DEFAULT_COMMIT_TYPES,
     DEFAULT_PUSH_RULES,
     DEFAULT_TAG_REGEX,
+    DEFAULT_TEST_PATTERNS,
 )
 from commit_check.config import ConfigError, deep_merge, report_notice
 from commit_check.config import load_config as load_toml_config
@@ -108,6 +109,11 @@ def get_default_config() -> dict[str, Any]:
             "max_size": "",
             "prohibited_patterns": [],
             "max_path_length": 0,
+            "allow_test_deletion": True,
+            "ai_allow_test_deletion": True,
+            "test_patterns": DEFAULT_TEST_PATTERNS.copy(),
+            "allow_continue_on_error": True,
+            "ai_allow_continue_on_error": True,
         },
         "agent": {
             "enabled": False,
@@ -243,6 +249,23 @@ class ConfigMerger:
         "CCHK_FILES_MAX_SIZE": ("files", "max_size", str),
         "CCHK_FILES_PROHIBITED_PATTERNS": ("files", "prohibited_patterns", parse_list),
         "CCHK_FILES_MAX_PATH_LENGTH": ("files", "max_path_length", parse_int),
+        "CCHK_FILES_ALLOW_TEST_DELETION": ("files", "allow_test_deletion", parse_bool),
+        "CCHK_FILES_AI_ALLOW_TEST_DELETION": (
+            "files",
+            "ai_allow_test_deletion",
+            parse_bool,
+        ),
+        "CCHK_FILES_TEST_PATTERNS": ("files", "test_patterns", parse_list),
+        "CCHK_FILES_ALLOW_CONTINUE_ON_ERROR": (
+            "files",
+            "allow_continue_on_error",
+            parse_bool,
+        ),
+        "CCHK_FILES_AI_ALLOW_CONTINUE_ON_ERROR": (
+            "files",
+            "ai_allow_continue_on_error",
+            parse_bool,
+        ),
         # Agent section
         "CCHK_AGENT_ENABLED": ("agent", "enabled", parse_bool),
         "CCHK_AGENT_ALLOW_MCP_SERVERS": (
@@ -295,6 +318,11 @@ class ConfigMerger:
         "files_max_size": ("files", "max_size"),
         "files_prohibited_patterns": ("files", "prohibited_patterns"),
         "files_max_path_length": ("files", "max_path_length"),
+        "files_allow_test_deletion": ("files", "allow_test_deletion"),
+        "files_ai_allow_test_deletion": ("files", "ai_allow_test_deletion"),
+        "files_test_patterns": ("files", "test_patterns"),
+        "files_allow_continue_on_error": ("files", "allow_continue_on_error"),
+        "files_ai_allow_continue_on_error": ("files", "ai_allow_continue_on_error"),
         # Agent section
         "agent_enabled": ("agent", "enabled"),
         "agent_allow_mcp_servers": ("agent", "allow_mcp_servers"),

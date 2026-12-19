@@ -18,6 +18,7 @@ from commit_check import (
     DEFAULT_ISSUE_REFERENCE_PATTERN,
     DEFAULT_PUSH_RULES,
     DEFAULT_TAG_REGEX,
+    DEFAULT_TEST_PATTERNS,
     GIT_AUTOSQUASH_SUBJECT_PATTERN,
     GIT_MERGE_SUBJECT_PATTERN,
     GIT_REVERT_SUBJECT_PATTERN,
@@ -148,6 +149,19 @@ class ValidationRule:
         if self.ignored:
             result["ignored"] = self.ignored
         return result
+
+
+#: The [files] setting that allows the change CC305 and CC306 police (with
+#: ``ai_`` in front, in AI-assisted commits), and what each says when only
+#: the ``ai_`` one stops it.
+_PERMISSION_KEYS = {
+    "test_deletion": "allow_test_deletion",
+    "continue_on_error": "allow_continue_on_error",
+}
+_AI_ONLY_ERRORS = {
+    "test_deletion": "Only people may delete test files, and this commit is AI-assisted",
+    "continue_on_error": "Only people may let a failing step pass, and this commit is AI-assisted",
+}
 
 
 # The items commit-check ships as defaults for the list settings below. They
@@ -488,7 +502,7 @@ class RuleBuilder:
     def _build_files_rules(self) -> list[ValidationRule]:
         """Build file-metadata validation rules.
 
-        All three are off by default: each rule exists only when its
+        All are off by default: each rule exists only when its
         [files] setting carries a usable value, and malformed values (a
         non-table section, an unparsable size, a non-list pattern set)
         disable the rule rather than failing every commit.
@@ -511,6 +525,8 @@ class RuleBuilder:
             "file_size": self._build_file_size_rule,
             "file_pattern": self._build_file_pattern_rule,
             "path_length": self._build_path_length_rule,
+            "test_deletion": self._build_permission_rule,
+            "continue_on_error": self._build_permission_rule,
         }
         #: The [files] key each rule reads, for reporting unusable values.
         settings = {
@@ -589,6 +605,41 @@ class RuleBuilder:
             error=(catalog_entry.error or "").format(max_len=max_len),
             suggest=(catalog_entry.suggest or "").format(max_len=max_len),
             value=max_len,
+        )
+
+    @staticmethod
+    def _build_permission_rule(
+        catalog_entry: RuleCatalogEntry, files_config: dict[str, Any]
+    ) -> ValidationRule | None:
+        """Build CC305 or CC306 when its setting or its ``ai_`` setting is false.
+
+        The value says whether only AI-assisted commits are stopped; the
+        setting without ``ai_`` wins when it is false. CC305 also carries
+        the test patterns.
+        """
+        key = _PERMISSION_KEYS[catalog_entry.check]
+        everyone = files_config.get(key) is False
+        if not everyone and files_config.get(f"ai_{key}") is not False:
+            return None
+        value: dict[str, Any] = {"ai_only": not everyone}
+        suggest = catalog_entry.suggest
+        if catalog_entry.check == "test_deletion":
+            value["patterns"] = _string_list(
+                files_config,
+                "test_patterns",
+                DEFAULT_TEST_PATTERNS,
+                "[files] test_patterns",
+            )
+            if everyone:
+                # No one may delete it, so a person doing it is no way out.
+                suggest = "Keep the test"
+        return ValidationRule(
+            check=catalog_entry.check,
+            error=catalog_entry.error
+            if everyone
+            else _AI_ONLY_ERRORS[catalog_entry.check],
+            suggest=suggest,
+            value=value,
         )
 
     def _build_agent_config_rules(self) -> list[ValidationRule]:

@@ -328,9 +328,10 @@ def _get_parser() -> argparse.ArgumentParser:
         "-f",
         "--files",
         help="check the files the commit at HEAD (or --rev) touches: size "
-        "limit, prohibited path patterns, path length, and risky settings in "
-        "agent config files (all off until configured in the [files] and "
-        "[agent] config sections)",
+        "limit, prohibited path patterns, path length, deleted test files, "
+        "steps let fail in CI config, and risky settings in agent config "
+        "files (all off until configured in the [files] and [agent] config "
+        "sections)",
         action="store_true",
         required=False,
     )
@@ -675,6 +676,50 @@ def _get_parser() -> argparse.ArgumentParser:
         default=None,
         metavar="INT",
         help="maximum number of characters in a committed file path",
+    )
+
+    files_group.add_argument(
+        "--files-allow-test-deletion",
+        type=parse_bool,
+        default=None,
+        metavar="BOOL",
+        help="allow a commit to delete a test file (true/false, default true)",
+    )
+
+    files_group.add_argument(
+        "--files-ai-allow-test-deletion",
+        type=parse_bool,
+        default=None,
+        metavar="BOOL",
+        help="allow an AI-assisted commit to delete a test file (true/false, "
+        "default true)",
+    )
+
+    files_group.add_argument(
+        "--files-test-patterns",
+        type=parse_list,
+        default=None,
+        metavar="LIST",
+        help="comma-separated fnmatch patterns of test files, replacing the "
+        "default list (e.g. tests/*,*_test.go)",
+    )
+
+    files_group.add_argument(
+        "--files-allow-continue-on-error",
+        type=parse_bool,
+        default=None,
+        metavar="BOOL",
+        help="allow a commit to set continue-on-error (GitHub Actions) or "
+        "allow_failure (GitLab CI) to true (true/false, default true)",
+    )
+
+    files_group.add_argument(
+        "--files-ai-allow-continue-on-error",
+        type=parse_bool,
+        default=None,
+        metavar="BOOL",
+        help="allow an AI-assisted commit to set continue-on-error or "
+        "allow_failure to true (true/false, default true)",
     )
 
     # Agent config options

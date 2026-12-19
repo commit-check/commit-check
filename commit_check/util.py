@@ -342,6 +342,71 @@ def _blob_sizes(output: str) -> list[tuple[str, int]]:
     return files
 
 
+def _diff_scope(rev: str) -> list[str] | None:
+    """The ``git diff-tree`` arguments that diff *rev* against its first
+    parent, or ``None`` when *rev* does not resolve."""
+    # "<sha> <parent>..." — names the first parent and says whether there is
+    # one, in a single call that also rejects an unresolvable revision.
+    lineage = subprocess.run(
+        ["git", "rev-list", "--parents", "-n", "1", rev],
+        capture_output=True,
+        check=False,
+        encoding="utf-8",
+    )
+    if lineage.returncode != 0:
+        return None
+    parents = lineage.stdout.split()[1:]
+    # A root commit has nothing to diff against, so --root compares it to
+    # the empty tree; anything else is a two-tree diff against parent one.
+    return ["--root", rev] if not parents else [parents[0], rev]
+
+
+def get_deleted_files(rev: str = "HEAD") -> list[str] | None:
+    """The paths *rev* deletes, against its first parent, or ``None`` when
+    the commit cannot be read.
+
+    Renames are detected, so a file that was moved is not deleted.
+    """
+    scope = _diff_scope(rev)
+    if scope is None:
+        return None
+    out = _git_stdout(
+        "diff-tree", "--no-commit-id", "--name-only", "-M", "--diff-filter=D",
+        "-r", "-z", *scope,
+    )  # fmt: skip
+    return None if out is None else [p for p in out.split("\0") if p]
+
+
+def get_changed_paths(rev: str = "HEAD") -> list[tuple[str | None, str]] | None:
+    """The files *rev* adds or changes against its first parent, as
+    ``(path before, path after)``, or ``None`` when the commit cannot be read.
+
+    The path before is ``None`` for an added file, and the old name for a
+    renamed one.
+    """
+    scope = _diff_scope(rev)
+    if scope is None:
+        return None
+    out = _git_stdout(
+        "diff-tree", "--no-commit-id", "--name-status", "-M", "-r", "-z", *scope
+    )
+    if out is None:
+        return None
+    changes: list[tuple[str | None, str]] = []
+    fields = iter(out.split("\0"))
+    for status in fields:
+        if not status:
+            continue
+        path = next(fields)
+        if status[0] == "R":
+            changes.append((path, next(fields)))
+        elif status[0] == "A":
+            changes.append((None, path))
+        elif status[0] != "D":
+            changes.append((path, path))
+    return changes
+
+
 def get_commit_files(rev: str = "HEAD") -> list[tuple[str, int]]:
     """List the files a commit touches, with their sizes at that commit.
 
@@ -360,20 +425,9 @@ def get_commit_files(rev: str = "HEAD") -> list[tuple[str, int]]:
     :returns: ``(path, size_in_bytes)`` pairs, empty when the revision does
         not resolve, touches nothing, or cannot be measured.
     """
-    # "<sha> <parent>..." — names the first parent and says whether there is
-    # one, in a single call that also rejects an unresolvable revision.
-    lineage = subprocess.run(
-        ["git", "rev-list", "--parents", "-n", "1", rev],
-        capture_output=True,
-        check=False,
-        encoding="utf-8",
-    )
-    if lineage.returncode != 0:
+    scope = _diff_scope(rev)
+    if scope is None:
         return []
-    parents = lineage.stdout.split()[1:]
-    # A root commit has nothing to diff against, so --root compares it to
-    # the empty tree; anything else is a two-tree diff against parent one.
-    scope = ["--root", rev] if not parents else [parents[0], rev]
 
     diff = subprocess.run(
         [
