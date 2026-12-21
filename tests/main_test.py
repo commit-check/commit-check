@@ -335,6 +335,12 @@ class TestStdinReader:
 class TestPrintConfig:
     """--print-config prints the policy in force and what set each part of it."""
 
+    @pytest.fixture(autouse=True)
+    def _no_cchk_variables(self, monkeypatch):
+        for name in list(os.environ):
+            if name.startswith("CCHK_"):
+                monkeypatch.delenv(name)
+
     @pytest.fixture
     def project(self, tmp_path, monkeypatch):
         (tmp_path / ".github").mkdir()
@@ -349,9 +355,6 @@ class TestPrintConfig:
             encoding="utf-8",
         )
         monkeypatch.chdir(tmp_path)
-        for name in list(os.environ):
-            if name.startswith("CCHK_"):
-                monkeypatch.delenv(name)
 
     @staticmethod
     def _run(monkeypatch, capsys, *args):
@@ -400,6 +403,42 @@ class TestPrintConfig:
         report = json.loads(captured.out)
         assert (code, report["sources"], report["notices"]) == (0, {}, [])
         assert report["settings"]["commit"]["subject_max_length"] == 80
+
+    def test_no_force_push_is_named_over_the_file(self, tmp_path, monkeypatch, capsys):
+        monkeypatch.chdir(tmp_path)
+        (tmp_path / "cchk.toml").write_text(
+            "[push]\nallow_force_push = true\n", encoding="utf-8"
+        )
+        _, captured = self._run(monkeypatch, capsys, "--no-force-push")
+        report = json.loads(captured.out)
+        assert report["settings"]["push"]["allow_force_push"] is False
+        assert report["sources"] == {"push.allow_force_push": "--no-force-push"}
+
+    def test_size_caps_are_written_out(self, tmp_path, monkeypatch, capsys):
+        monkeypatch.chdir(tmp_path)
+        (tmp_path / "cchk.toml").write_text(
+            "[pull_request]\nmax_changed_files = 50\nai_max_changed_files = 20\n"
+            "ai_max_changed_lines = 400\n",
+            encoding="utf-8",
+        )
+        _, captured = self._run(monkeypatch, capsys)
+        rules = {r["rule_id"]: r for r in json.loads(captured.out)["rules"]}
+        assert rules["CC504"]["error"] == (
+            "The pull request changes more than 50 or 20 (AI-attributed) files"
+        )
+        assert "max_changed_files or ai_max_changed_files" in rules["CC504"]["suggest"]
+        assert rules["CC505"]["error"] == (
+            "The pull request changes more than 400 (AI-attributed) lines"
+        )
+
+    def test_a_toml_date_is_printed_as_text(self, tmp_path, monkeypatch, capsys):
+        monkeypatch.chdir(tmp_path)
+        (tmp_path / "cchk.toml").write_text(
+            "[jira]\nsince = 2026-01-01\n", encoding="utf-8"
+        )
+        code, captured = self._run(monkeypatch, capsys)
+        assert code == 0
+        assert json.loads(captured.out)["settings"]["jira"] == {"since": "2026-01-01"}
 
     def test_nothing_is_checked(self, tmp_path, monkeypatch, capsys):
         """No repository is needed, and a message that would fail is not read."""

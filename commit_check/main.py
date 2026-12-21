@@ -20,7 +20,7 @@ from commit_check.engine import (
     count_warnings,
     overall_status,
 )
-from commit_check.rule_builder import RuleBuilder
+from commit_check.rule_builder import RuleBuilder, ValidationRule
 from commit_check.rules_catalog import (
     AI_TEXT_CHECKS,
     BRANCH_CHECKS,
@@ -959,6 +959,24 @@ def _run_json_output(
     return 1 if overall == "fail" else 0
 
 
+def _rule_texts(rule: ValidationRule) -> dict[str, str]:
+    """A rule's error and suggestion, with no placeholder left in them.
+
+    CC504 and CC505 hold two caps, one for every pull request and one for
+    AI-attributed ones, and only a run knows which applies: name both.
+    """
+    error, suggest = rule.error or "", rule.suggest or ""
+    if rule.check in PR_FILES_CHECKS:
+        caps = {key: cap for key, cap in rule.value.items() if cap}
+        limits = " or ".join(
+            f"{cap} (AI-attributed)" if key.startswith("ai_") else str(cap)
+            for key, cap in caps.items()
+        )
+        error = error.format(max_files=limits, max_lines=limits)
+        suggest = suggest.format(setting=" or ".join(caps))
+    return {"error": error, "suggest": suggest}
+
+
 def _print_config(
     config: dict,
     sources: dict[str, str],
@@ -976,8 +994,7 @@ def _print_config(
                 "rule_id": rule.rule_id,
                 "check": rule.check,
                 "severity": rule.severity,
-                "error": rule.error or "",
-                "suggest": rule.suggest or "",
+                **_rule_texts(rule),
                 "docs_url": rule.docs_url or "",
             }
             for rule in rules
@@ -985,7 +1002,8 @@ def _print_config(
             if rule.rule_id
         ],
     }
-    print(json.dumps(report, indent=2))
+    # TOML has dates, JSON does not.
+    print(json.dumps(report, indent=2, default=str))
 
 
 def main() -> int:
@@ -1087,6 +1105,7 @@ def main() -> int:
         # False so the rule is built even if the TOML config defaults to True.
         if args.no_force_push:
             config_data.setdefault("push", {})["allow_force_push"] = False
+            sources["push.allow_force_push"] = "--no-force-push"
 
         # Build validation rules from config
         try:
