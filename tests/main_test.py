@@ -528,6 +528,22 @@ class TestRevRange:
         assert out.count("CC201 branch") == 1
         assert out.index("CC201 branch") < out.index("updated the parser")
 
+    @pytest.mark.parametrize("dots", ["..", "..."])
+    def test_the_branch_is_judged_by_its_own_author(
+        self, branch, tmp_path, monkeypatch, capsys, dots
+    ):
+        """Not by the newest commit on main, which three dots mean to git."""
+        (tmp_path / "cchk.toml").write_text(
+            '[branch]\nignore_authors = ["bot"]\n', encoding="utf-8"
+        )
+        self._git("branch", "-m", "nonsense")
+        self._git("switch", "-q", "main")
+        monkeypatch.setenv("GIT_COMMITTER_DATE", "2099-01-01T00:00:00Z")
+        self._commit("chore: bump", "--author", "bot <bot@example.com>")
+        self._git("switch", "-q", "nonsense")
+        assert self._run(monkeypatch, "-b", "--rev", f"main{dots}HEAD") == 1
+        assert "CC201 branch failed" in capsys.readouterr().out
+
     def test_each_commits_own_files_are_checked(
         self, branch, tmp_path, monkeypatch, capsys
     ):

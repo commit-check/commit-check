@@ -972,6 +972,9 @@ def _run_range(
     notices: list[dict[str, str]],
 ) -> int:
     """Check every one of *commits*, and once what is about the whole branch."""
+    # What runs once reads the branch's last commit. Handed the range itself, git
+    # reads "main...HEAD" its own way and may name a commit that is only on main.
+    context = replace(context, rev=commits[-1] if commits else context.rev)
     engine = ValidationEngine([r for r in rules if r.check not in _ONCE_PER_RANGE])
     once = ValidationEngine([r for r in rules if r.check in _ONCE_PER_RANGE])
     # Each commit is read by its own id, with memos of its own.
