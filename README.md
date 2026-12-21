@@ -193,6 +193,7 @@ The failing entry of its `checks` array, shortened:
   npx skills add https://github.com/commit-check/commit-check --skill commit-check
   ```
 
+- **The rules in force:** `commit-check --print-config` prints every setting and rule as JSON, inherited ones included, and what set each.
 - **MCP server:** [commit-check-mcp](https://github.com/commit-check/commit-check-mcp).
 - **Python API:** `from commit_check.api import validate_message` — see [Python API](https://commit-check.com/guides/python-api/).
 - **Exit codes:** `0` passed, or every check skipped · `1` a check failed · `2` the run could not start, such as bad usage or an invalid config ([why](https://commit-check.com/troubleshoot/#exit-codes)). A skipped run validated nothing: read `status`, not only the exit code.

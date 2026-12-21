@@ -403,6 +403,15 @@ def _get_parser() -> argparse.ArgumentParser:
         help="show compact one-line-per-failure output (implies --no-banner)",
     )
 
+    output_group.add_argument(
+        "--print-config",
+        action="store_true",
+        default=False,
+        help="print the settings and rules in force as JSON, with the file, "
+        "parent config, variable or flag that set each one, and exit without "
+        "checking anything",
+    )
+
     # Commit message configuration options
     commit_group = parser.add_argument_group(
         "commit message options", "Configuration options for --message validation"
@@ -950,6 +959,35 @@ def _run_json_output(
     return 1 if overall == "fail" else 0
 
 
+def _print_config(
+    config: dict,
+    sources: dict[str, str],
+    rules: list,
+    notices: list[dict[str, str]],
+) -> None:
+    """What ``--print-config`` prints: the policy to follow, before it is broken."""
+    report = {
+        "settings": config,
+        # A setting that is not named here is at its default.
+        "sources": sources,
+        "notices": notices,
+        "rules": [
+            {
+                "rule_id": rule.rule_id,
+                "check": rule.check,
+                "severity": rule.severity,
+                "error": rule.error or "",
+                "suggest": rule.suggest or "",
+                "docs_url": rule.docs_url or "",
+            }
+            for rule in rules
+            # ignore_authors builds a rule of its own that reports nothing.
+            if rule.rule_id
+        ],
+    }
+    print(json.dumps(report, indent=2))
+
+
 def main() -> int:
     """The main entrypoint of commit-check program."""
     _reconfigure_io()
@@ -1040,7 +1078,10 @@ def main() -> int:
         # Each setting found not to be in force is printed on stderr and
         # collected here, for the JSON result.
         notices: list[dict[str, str]] = []
-        config_data = ConfigMerger.from_all_sources(args, args.config, notices)
+        sources: dict[str, str] = {}
+        config_data = ConfigMerger.from_all_sources(
+            args, args.config, notices, sources if args.print_config else None
+        )
 
         # When --no-force-push is explicitly passed, override allow_force_push to
         # False so the rule is built even if the TOML config defaults to True.
@@ -1063,6 +1104,10 @@ def main() -> int:
                 raise
             source = args.config or find_config_path()
             raise ConfigError(f"{source}: {e}" if source else str(e)) from e
+
+        if args.print_config:
+            _print_config(config_data, sources, all_rules, notices)
+            return EXIT_PASS
 
         # Determine which checks to run
         requested_checks = _get_requested_checks(args)

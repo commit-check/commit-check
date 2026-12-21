@@ -19,7 +19,13 @@ from commit_check import (
     DEFAULT_PUSH_RULES,
     DEFAULT_TAG_REGEX,
 )
-from commit_check.config import ConfigError, deep_merge, report_notice
+from commit_check.config import (
+    ConfigError,
+    deep_merge,
+    find_config_path,
+    own_settings,
+    report_notice,
+)
 from commit_check.config import load_config as load_toml_config
 
 
@@ -377,10 +383,41 @@ class ConfigMerger:
         return config
 
     @staticmethod
+    def _record_sources(
+        sources: dict[str, str],
+        cli_args: argparse.Namespace,
+        config_path: str | None,
+        toml_config: dict[str, Any],
+        env_config: dict[str, Any],
+    ) -> None:
+        """Fill *sources* for :meth:`from_all_sources`, in the order it merges."""
+
+        def add(config: dict[str, Any], source: str) -> None:
+            for section, value in config.items():
+                if isinstance(value, dict):
+                    sources.update({f"{section}.{key}": source for key in value})
+                else:
+                    sources[section] = source
+
+        path = find_config_path(config_path or "")
+        if path is not None:
+            own, parent = own_settings(path)
+            if parent:
+                add(toml_config, parent)
+            add(own, path.as_posix())
+        for env_var, (section, key, _) in ConfigMerger.ENV_VAR_MAPPING.items():
+            if key in env_config.get(section, {}):
+                sources[f"{section}.{key}"] = env_var
+        for arg_name, (section, key) in ConfigMerger.CLI_ARG_MAPPING.items():
+            if getattr(cli_args, arg_name, None) is not None:
+                sources[f"{section}.{key}"] = f"--{arg_name.replace('_', '-')}"
+
+    @staticmethod
     def from_all_sources(
         cli_args: argparse.Namespace,
         config_path: str | None = None,
         notices: list[dict[str, str]] | None = None,
+        sources: dict[str, str] | None = None,
     ) -> dict[str, Any]:
         """Merge configs from all sources with priority: CLI > Env > TOML > Defaults.
 
@@ -391,6 +428,10 @@ class ConfigMerger:
                 force (an ``inherit_from`` not followed, an unknown setting,
                 an unknown ``CCHK_*`` variable), as well as
                 printing it; see :func:`~commit_check.config.report_notice`.
+            sources: Where to name what set each setting that is not left at
+                its default, as ``{"commit.subject_max_length": "cchk.toml"}``:
+                the config file, the ``inherit_from`` it names, a ``CCHK_*``
+                variable or a flag.
 
         Returns:
             Merged configuration dictionary
@@ -399,6 +440,7 @@ class ConfigMerger:
         config = get_default_config()
 
         # 2. Merge TOML config (if exists)
+        toml_config: dict[str, Any] = {}
         try:
             toml_config = load_toml_config(config_path or "", notices=notices)
             if toml_config:
@@ -421,4 +463,8 @@ class ConfigMerger:
         if cli_config:
             deep_merge(config, cli_config)
 
+        if sources is not None:
+            ConfigMerger._record_sources(
+                sources, cli_args, config_path, toml_config, env_config
+            )
         return config
