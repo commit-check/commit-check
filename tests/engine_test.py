@@ -3078,6 +3078,100 @@ class TestCoAuthorSkip:
         with patch("commit_check.engine.get_commit_info", return_value="other-author"):
             assert validator.validate(context) == ValidationResult.SKIP
 
+    @pytest.mark.parametrize(
+        ("section", "settings", "check", "body"),
+        [
+            (
+                "commit",
+                {"ai_attribution": "forbid"},
+                "ai_attribution",
+                "Co-authored-by: Claude <noreply@anthropic.com>\n",
+            ),
+            (
+                "commit",
+                {"ai_attribution": "disclose"},
+                "ai_disclosure",
+                "Co-authored-by: Claude <noreply@anthropic.com>\n",
+            ),
+            (
+                "commit",
+                {"ai_attribution": "disclose"},
+                "ai_co_author",
+                "Co-authored-by: Claude <noreply@anthropic.com>\n",
+            ),
+            (
+                "commit",
+                {"ai_attribution": "disclose"},
+                "ai_signoff",
+                "Signed-off-by: Claude <noreply@anthropic.com>\n",
+            ),
+            ("commit", {"ai_attribution": "require"}, "ai_disclosure", ""),
+            (
+                "pull_request",
+                {"ai_declaration_checkboxes": ["AI was used", "No AI was used"]},
+                "ai_declaration",
+                "",
+            ),
+            (
+                "pull_request",
+                {"require_issue_reference": True},
+                "issue_reference",
+                "",
+            ),
+            (
+                "pull_request",
+                {"description_min_length": 500},
+                "description_min_length",
+                "",
+            ),
+        ],
+    )
+    def test_an_ignored_co_author_does_not_switch_off_the_ai_and_description_rules(
+        self, section, settings, check, body
+    ):
+        """Whoever writes the message writes its co-author lines, so one line
+        naming an ignored bot must not wave the rest of the message through."""
+        config = get_default_config()
+        config["commit"]["ignore_authors"] = ["dependabot[bot]"]
+        config.setdefault(section, {}).update(settings)
+        (rule,) = [r for r in RuleBuilder(config).build_all_rules() if r.check == check]
+        message = (
+            f"fix: handle empty input\n\n{body}"
+            "Co-authored-by: dependabot[bot] <support@github.com>"
+        )
+
+        def validate(author):
+            validator = ValidationEngine.VALIDATOR_MAP[check](rule)
+            context = ValidationContext(stdin_text=message, config=config)
+            with (
+                patch.dict(os.environ, {"GIT_AUTHOR_NAME": author}),
+                patch("commit_check.engine._print_failure"),
+            ):
+                return validator.validate(context)
+
+        assert validate("Dev Person") == ValidationResult.FAIL
+        # The author is not the message's to write, so an ignored one skips.
+        assert validate("dependabot[bot]") == ValidationResult.SKIP
+
+    def test_an_ignored_co_author_does_not_switch_off_the_ai_author_rule(self):
+        config = {"commit": {"ignore_authors": ["dependabot[bot]"]}}
+        validator = AiAuthorValidator(
+            ValidationRule(check="ai_author", value="disclose")
+        )
+        context = ValidationContext(
+            stdin_text="fix: x\n\nCo-authored-by: dependabot[bot] <support@github.com>",
+            config=config,
+        )
+        identity = {
+            "GIT_AUTHOR_NAME": "Claude",
+            "GIT_AUTHOR_EMAIL": "noreply@anthropic.com",
+        }
+        with (
+            patch.dict(os.environ, identity),
+            patch("commit_check.engine._print_failure"),
+        ):
+            assert validator.validate(context) == ValidationResult.FAIL
+
     @pytest.mark.benchmark
     def test_co_author_not_in_ignore_list_does_not_skip(self):
         """Test that co-author not in ignore list does not bypass validation."""
