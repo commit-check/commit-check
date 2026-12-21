@@ -175,6 +175,10 @@ DEFAULT_AI_ATTRIBUTION = "ignore"
 DEFAULT_AI_DISCLOSURE_TRAILERS = ["Assisted-by", "Generated-by"]
 # A regex the disclosure's value must match; empty accepts any non-empty value.
 DEFAULT_AI_DISCLOSURE_PATTERN = ""
+#: The whole message of the commit GitHub Copilot's cloud agent opens a
+#: pull request with. No setting changes it, and nobody can reword it without
+#: rewriting the agent's branch.
+COPILOT_OPENING_MESSAGE = "Initial plan"
 #: The value of a disclosure trailer that says no AI tool helped.
 AI_DISCLOSURE_NONE = "none"
 

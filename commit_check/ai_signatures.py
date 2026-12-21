@@ -202,6 +202,27 @@ def tool_named_in(text: str) -> str | None:
     return None
 
 
+def tool_called(name: str) -> str | None:
+    """The known tool *name* is a name of, or ``None``.
+
+    The whole value has to be the name, where :func:`tool_named_in` finds one
+    anywhere in it: "not Copilot" and "Claude Copilot" are no tool's name. It
+    is the name reports use ("GitHub Copilot"), a shorter one ("copilot"), or
+    the one the tool commits under ("copilot-swe-agent[bot]").
+    """
+    name = " ".join(name.split())
+    login = re.sub(r"\[bot\]$", "", name, flags=re.IGNORECASE)
+    for tool in ALL_KNOWN_TOOLS:
+        if tool is GENERIC_AI:
+            continue
+        if name.lower() == tool.name.lower():
+            return tool.name
+        if tool.name_pattern is not None and tool.name_pattern.fullmatch(login):
+            return tool.name
+    author = detect_ai_author(name, "")
+    return None if author == GENERIC_AI.name else author
+
+
 def _split_trailer(line: str) -> tuple[str, str]:
     """A trailer line as ``(key, value)``, both stripped."""
     key, _, value = line.partition(":")

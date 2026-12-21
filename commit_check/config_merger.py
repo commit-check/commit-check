@@ -93,6 +93,7 @@ def get_default_config() -> dict[str, Any]:
             "ai_attribution": DEFAULT_AI_ATTRIBUTION,
             "ai_disclosure_trailers": DEFAULT_AI_DISCLOSURE_TRAILERS.copy(),
             "ai_disclosure_pattern": DEFAULT_AI_DISCLOSURE_PATTERN,
+            "allow_ai_authors": [],
             "author_email_pattern": "^.+@.+$",
             "author_name_pattern": "",
         },
@@ -228,6 +229,7 @@ class ConfigMerger:
             parse_list,
         ),
         "CCHK_AI_DISCLOSURE_PATTERN": ("commit", "ai_disclosure_pattern", str),
+        "CCHK_ALLOW_AI_AUTHORS": ("commit", "allow_ai_authors", parse_list),
         "CCHK_AUTHOR_EMAIL_PATTERN": ("commit", "author_email_pattern", str),
         "CCHK_AUTHOR_NAME_PATTERN": ("commit", "author_name_pattern", str),
         # Branch section
@@ -284,6 +286,7 @@ class ConfigMerger:
         "ai_attribution": ("commit", "ai_attribution"),
         "ai_disclosure_trailers": ("commit", "ai_disclosure_trailers"),
         "ai_disclosure_pattern": ("commit", "ai_disclosure_pattern"),
+        "allow_ai_authors": ("commit", "allow_ai_authors"),
         "author_email_pattern": ("commit", "author_email_pattern"),
         "author_name_pattern": ("commit", "author_name_pattern"),
         # Branch section

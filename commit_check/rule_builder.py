@@ -23,7 +23,8 @@ from commit_check import (
     GIT_REVERT_SUBJECT_PATTERN,
 )
 from commit_check.agent_config import ALLOWLISTS
-from commit_check.ai_signatures_data import PERSON_TRAILER_KEYS
+from commit_check.ai_signatures import ALL_KNOWN_TOOLS, tool_called
+from commit_check.ai_signatures_data import GENERIC_AI, PERSON_TRAILER_KEYS
 from commit_check.config import ConfigError, report_notice
 from commit_check.config_merger import get_default_config
 from commit_check.rules_catalog import (
@@ -945,6 +946,7 @@ class RuleBuilder:
             error=(catalog_entry.error or "").format(trailer=trailers[0]),
             suggest=(catalog_entry.suggest or "").format(trailer=trailers[0]),
             required=policy == "require" and catalog_entry.check == "ai_disclosure",
+            ignored=self._allowed_ai_authors() or None,
         )
 
     def _ai_policy(self) -> str:
@@ -999,6 +1001,30 @@ class RuleBuilder:
                 setting=setting,
             )
         return trailers
+
+    def _allowed_ai_authors(self) -> list[str]:
+        """The tools ``allow_ai_authors`` names, as the catalog names them.
+
+        One tool commits under several names (Copilot's cloud agent as
+        ``copilot-swe-agent[bot]`` on its branch and ``Copilot`` in a squash
+        merge), so an entry stands for the tool, not for one spelling. A name
+        no known tool has is refused: ignored, it would look like permission.
+        """
+        setting = "[commit] allow_ai_authors"
+        tools = []
+        for name in _string_list(self.commit_config, "allow_ai_authors", [], setting):
+            tool = tool_called(name)
+            if tool is None:
+                known = ", ".join(
+                    t.name for t in ALL_KNOWN_TOOLS if t is not GENERIC_AI
+                )
+                raise ConfigError(
+                    f"{setting}: {name!r} names no AI tool commit-check knows; "
+                    f"use one of {known}",
+                    setting=setting,
+                )
+            tools.append(tool)
+        return tools
 
     def _ai_disclosure_pattern(self) -> str:
         """The regex a disclosure's value must match, or empty for any value.
