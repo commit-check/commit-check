@@ -641,6 +641,33 @@ class TestRevRange:
         assert self._run(monkeypatch, "-m", "--rev", "base..HEAD") == 2
         assert "git fetch --unshallow" in capsys.readouterr().err
 
+    def test_a_base_fetched_without_its_history_is_an_error(
+        self, branch, tmp_path, monkeypatch, capsys
+    ):
+        """git cannot tell what base holds, and lists main's old commits as new."""
+        self._git("switch", "-q", "main")
+        self._commit("feat: main moves on")
+        clone = tmp_path / "clone"
+        origin = tmp_path.as_uri()
+        self._git(
+            "clone", "-q", "--single-branch", "-b", "feature/parser", origin, str(clone)
+        )
+        monkeypatch.chdir(clone)
+        self._git("fetch", "-q", "--depth=1", "origin", "main:base")
+        assert self._run(monkeypatch, "-m", "--rev", "base..HEAD") == 2
+        assert "git fetch --unshallow" in capsys.readouterr().err
+
+    def test_a_shallow_clone_that_holds_the_whole_range_is_checked(
+        self, branch, tmp_path, monkeypatch, capsys
+    ):
+        self._git("switch", "-q", "-c", "feature/next")
+        self._commit("feat: one more")
+        clone = tmp_path / "clone"
+        self._git("clone", "-q", "--depth=3", tmp_path.as_uri(), str(clone))
+        monkeypatch.chdir(clone)
+        assert self._run(monkeypatch, "-m", "--rev", "HEAD~1..HEAD") == 0
+        assert capsys.readouterr().err == ""
+
     def test_git_failing_to_list_the_range_is_an_error(
         self, branch, monkeypatch, capsys
     ):

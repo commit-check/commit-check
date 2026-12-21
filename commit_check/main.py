@@ -32,6 +32,7 @@ from commit_check.rules_catalog import (
     PR_TITLE_CHECKS,
 )
 from commit_check.util import (
+    commits_apart,
     commits_between,
     get_commit_info,
     get_remote_branch_sha,
@@ -965,8 +966,9 @@ def _commits_in_range(range_: str) -> list[str]:
         ends.append(commit)
     commits = commits_between(*ends)
     # Git lists a range that runs into the end of a shallow clone without an
-    # error: the commits beyond it are absent, and would go unchecked.
-    if commits is None or shallow_ends().intersection(commits):
+    # error. Beyond an end on head's side, commits go unchecked; beyond one on
+    # base's side, commits that base holds already count as new.
+    if commits is None or shallow_ends().intersection(commits_apart(*ends)):
         raise ConfigError(
             f"--rev {range_!r} cannot be listed in full: the clone does not hold "
             "all of its commits. Fetch the rest with git fetch --unshallow"

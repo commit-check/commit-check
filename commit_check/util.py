@@ -893,6 +893,11 @@ def commits_between(base: str, head: str) -> list[str] | None:
     return commits
 
 
+def commits_apart(one: str, other: str) -> list[str]:
+    """The ids of the commits that only one of the two revisions holds."""
+    return git("rev-list", f"{one}...{other}").stdout.split()
+
+
 def get_commit_info(format_string: str, sha: str = "HEAD") -> str:
     """Get latest commits information
     :param format_string: could be
