@@ -265,7 +265,7 @@ CLAUDE_CODE = KnownAiTool(
 # https://github.blog/changelog/2026-03-20-trace-any-copilot-coding-agent-commit-to-its-session-logs
 COPILOT = KnownAiTool(
     name="GitHub Copilot",
-    names=r"copilot",
+    names=r"copilot(?:-swe-agent)?",
     patterns=[
         *_identity(
             r"Copilot(?:[ \t]*<\d+\+Copilot@users\.noreply\.github\.com>)?",
@@ -336,7 +336,7 @@ CURSOR = KnownAiTool(
 # the address is the app's.
 DEVIN = KnownAiTool(
     name="Devin",
-    names=r"devin",
+    names=r"devin(?:-ai-integration)?",
     patterns=[
         *_identity(r"Devin AI[ \t]*(?:<[^>\n]*>)?", "Devin AI"),
         *_identity(

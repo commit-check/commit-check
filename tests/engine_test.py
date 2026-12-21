@@ -4411,10 +4411,15 @@ class TestAllowedAiAuthors:
     SQUASH = ("Copilot", "198982749+Copilot@users.noreply.github.com")
     PERSON = ("Dev Person", "dev@example.com")
 
-    def _failed(self, message, identity, policy, allowed=("Copilot",)):
+    def _failed(
+        self, message, identity, policy, allowed=("Copilot",), pattern="", **context
+    ):
         config = get_default_config()
         config["commit"].update(
-            ai_attribution=policy, allow_ai_authors=list(allowed), require_body=False
+            ai_attribution=policy,
+            allow_ai_authors=list(allowed),
+            ai_disclosure_pattern=pattern,
+            require_body=False,
         )
         engine = ValidationEngine(
             [
@@ -4428,7 +4433,7 @@ class TestAllowedAiAuthors:
             {"GIT_AUTHOR_NAME": identity[0], "GIT_AUTHOR_EMAIL": identity[1]},
         ):
             outcomes = engine.validate_all_detailed(
-                ValidationContext(stdin_text=message, config=config)
+                ValidationContext(stdin_text=message, config=config, **context)
             )
         return {o.rule_id for o in outcomes if o.status == "fail"}
 
@@ -4468,6 +4473,31 @@ class TestAllowedAiAuthors:
         message = "fix: x\n\nSigned-off-by: Copilot <198982749+Copilot@users.noreply.github.com>"
         assert self._failed(message, self.AGENT, "disclose") == {"CC016"}
 
+    @pytest.mark.parametrize("policy", ["disclose", "require"])
+    @pytest.mark.parametrize(
+        "trailers, expected",
+        [
+            ("Assisted-by: github/copilot", set()),
+            ("Assisted-by: Copilot", {"CC014"}),
+            ("Assisted-by:", {"CC014"}),
+            ("Assisted-by: none\nGenerated-by: github/copilot", {"CC014"}),
+            ("Assisted-by: none\nAgent-Logs-Url: https://x.y/1", {"CC014"}),
+        ],
+    )
+    def test_a_disclosure_it_writes_is_still_checked(self, policy, trailers, expected):
+        message = f"fix: x\n\n{trailers}"
+        assert (
+            self._failed(message, self.AGENT, policy, pattern=r"^\S+/\S+$") == expected
+        )
+
+    def test_a_description_has_no_author_to_disclose_the_tool(self):
+        message = "fix: x\n\nCo-authored-by: Copilot"
+        assert self._failed(message, self.AGENT, "disclose") == set()
+        assert self._failed(message, self.AGENT, "disclose", not_a_commit=True) == {
+            "CC014",
+            "CC015",
+        }
+
     def test_forbid_does_not_read_it(self):
         assert self._failed("fix: x", self.AGENT, "forbid") == {"CC017"}
 
@@ -4482,6 +4512,7 @@ class TestCopilotOpeningCommit:
             ("copilot-swe-agent[bot]", "Initial plan", ValidationResult.SKIP),
             ("copilot-swe-agent[bot]", "Initial plans", ValidationResult.FAIL),
             ("Dev Person", "Initial plan", ValidationResult.FAIL),
+            ("claude[bot]", "Initial plan", ValidationResult.FAIL),
         ],
     )
     def test_only_that_message_by_copilot_is_skipped(
@@ -4491,9 +4522,9 @@ class TestCopilotOpeningCommit:
         validator = ValidationEngine.VALIDATOR_MAP[check](rule)
         validator._suppress_output = True
         email = (
-            "dev@example.com"
-            if name == "Dev Person"
-            else "198982749+Copilot@users.noreply.github.com"
+            "198982749+Copilot@users.noreply.github.com"
+            if name == "copilot-swe-agent[bot]"
+            else "dev@example.com"
         )
         with patch.dict(
             os.environ, {"GIT_AUTHOR_NAME": name, "GIT_AUTHOR_EMAIL": email}
@@ -4504,6 +4535,12 @@ class TestCopilotOpeningCommit:
             assert validator._skip_reason == (
                 'GitHub Copilot writes "Initial plan" to open a pull request'
             )
+        # A pull request's title is no commit, so nothing excuses it.
+        title = ValidationContext(stdin_text=message, not_a_commit=True)
+        with patch.dict(
+            os.environ, {"GIT_AUTHOR_NAME": name, "GIT_AUTHOR_EMAIL": email}
+        ):
+            assert validator.validate(title) == ValidationResult.FAIL
 
 
 class TestSkipCoverage:

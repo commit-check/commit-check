@@ -514,7 +514,8 @@ class BaseValidator(ABC):
         author lookup.
         """
         if (
-            message != COPILOT_OPENING_MESSAGE
+            context.not_a_commit
+            or message != COPILOT_OPENING_MESSAGE
             or detect_ai_author(*_author_identity(context)) != COPILOT.name
         ):
             return False
@@ -1999,9 +2000,7 @@ class AiAttributionValidator(BaseValidator):
 
         if self.rule.check != "ai_attribution":
             self._checked_value = message
-            if self._speaks_for_an_allowed_author(message, context):
-                return ValidationResult.PASS
-            return self._judge_under_disclose(message, context.not_a_commit)
+            return self._judge_under_disclose(message, context)
 
         if self.rule.value != "forbid":
             # No-op policy: nothing is checked, so no value is recorded.
@@ -2015,10 +2014,10 @@ class AiAttributionValidator(BaseValidator):
         """Whether an ``allow_ai_authors`` tool wrote this and only it shows.
 
         The author line then discloses the tool already, so its own marks and
-        co-author line ask for nothing more. Another tool's still do, and no
-        tool may sign off: that certifies the DCO, which takes a person.
+        co-author line ask for nothing more. Another tool's still do. A pull
+        request's title or description has no author line to disclose it.
         """
-        if not self.rule.ignored or self.rule.check == "ai_signoff":
+        if not self.rule.ignored or context.not_a_commit:
             return False
         author = detect_ai_author(*_author_identity(context))
         return author in self.rule.ignored and all(
@@ -2066,18 +2065,29 @@ class AiAttributionValidator(BaseValidator):
         return ValidationResult.FAIL
 
     def _judge_under_disclose(
-        self, message: str, not_a_commit: bool = False
+        self, message: str, context: ValidationContext
     ) -> ValidationResult:
         accepted = self.rule.allowed or list(DEFAULT_AI_DISCLOSURE_TRAILERS)
         pattern = self.rule.regex or ""
         report = ai_policy.analyze(message, accepted, pattern)
+        # No tool may sign off, whoever the author is: a sign-off certifies
+        # the DCO, which takes a person.
+        by_allowed_author = (
+            self.rule.check != "ai_signoff"
+            and self._speaks_for_an_allowed_author(message, context)
+        )
         if self.rule.check == "ai_disclosure":
+            # A disclosure the tool did write is still held to its format.
+            if by_allowed_author and not (report.malformed or report.says_none):
+                return ValidationResult.PASS
             verdict = self._judge_disclosure(message, report, accepted, pattern)
             if verdict is ValidationResult.PASS and self._owes_disclosure(
-                message, report, not_a_commit
+                message, report, context.not_a_commit
             ):
                 return self._fail_undeclared(accepted, message.split("\n", 1)[0])
             return verdict
+        if by_allowed_author:
+            return ValidationResult.PASS
         return self._judge_person_role(message, report, accepted, pattern)
 
     def _owes_disclosure(

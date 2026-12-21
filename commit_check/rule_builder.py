@@ -23,8 +23,8 @@ from commit_check import (
     GIT_REVERT_SUBJECT_PATTERN,
 )
 from commit_check.agent_config import ALLOWLISTS
-from commit_check.ai_signatures import ALL_KNOWN_TOOLS, tool_named_in
-from commit_check.ai_signatures_data import PERSON_TRAILER_KEYS
+from commit_check.ai_signatures import ALL_KNOWN_TOOLS, tool_called
+from commit_check.ai_signatures_data import GENERIC_AI, PERSON_TRAILER_KEYS
 from commit_check.config import ConfigError, report_notice
 from commit_check.config_merger import get_default_config
 from commit_check.rules_catalog import (
@@ -1013,9 +1013,11 @@ class RuleBuilder:
         setting = "[commit] allow_ai_authors"
         tools = []
         for name in _string_list(self.commit_config, "allow_ai_authors", [], setting):
-            tool = tool_named_in(name)
+            tool = tool_called(name)
             if tool is None:
-                known = ", ".join(t.name for t in ALL_KNOWN_TOOLS if t.names)
+                known = ", ".join(
+                    t.name for t in ALL_KNOWN_TOOLS if t is not GENERIC_AI
+                )
                 raise ConfigError(
                     f"{setting}: {name!r} names no AI tool commit-check knows; "
                     f"use one of {known}",
