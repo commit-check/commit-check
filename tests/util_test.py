@@ -14,6 +14,7 @@ from commit_check.util import (
     _print_failure,
     ci_source_commit,
     cmd_output,
+    commits_between,
     count_changed_files,
     count_changed_lines,
     fetch_remote_ref,
@@ -1284,6 +1285,13 @@ class TestCiSourceCommit:
         clean = dict.fromkeys(self.NAMES, "")
         with patch.dict(os.environ, {**clean, **env}):
             assert ci_source_commit() == expected
+
+
+class TestCommitsBetween:
+    def test_a_range_git_cannot_list_is_none(self, tmp_path, monkeypatch):
+        subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+        monkeypatch.chdir(tmp_path)
+        assert commits_between("no-such-ref", "HEAD") is None
 
 
 class TestGetGitConfigValue:

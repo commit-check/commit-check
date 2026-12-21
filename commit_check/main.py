@@ -8,6 +8,7 @@ import json
 import os
 import select
 import sys
+from dataclasses import replace
 
 from commit_check.config import ConfigError, find_config_path, report_notice
 from commit_check.config_merger import ConfigMerger, parse_bool, parse_int, parse_list
@@ -31,10 +32,14 @@ from commit_check.rules_catalog import (
     PR_TITLE_CHECKS,
 )
 from commit_check.util import (
+    commits_between,
+    get_commit_info,
     get_remote_branch_sha,
     git_repository_error,
     git_rev_parse_verify,
     print_error_header,
+    resolve_commit,
+    shallow_ends,
     split_message_comments,
 )
 
@@ -243,7 +248,8 @@ def _get_parser() -> argparse.ArgumentParser:
         help="check the commit at this git revision (e.g. HEAD^2, a SHA) "
         "instead of HEAD or the working state. Message checks read that "
         "commit's message; author checks read that commit's author, not "
-        "the local git config",
+        "the local git config. A range (e.g. origin/main..HEAD) checks "
+        "every commit the second revision adds to the first",
     )
 
     parser.add_argument(
@@ -917,6 +923,108 @@ _UNCONFIGURED_HINTS = (
 )
 
 
+#: What a range is judged on once, not commit by commit.
+_ONCE_PER_RANGE = BRANCH_CHECKS | PR_FILES_CHECKS | {"no_force_push"}
+
+
+def _commits_in_range(range_: str) -> list[str]:
+    """The commits ``--rev <base>..<head>`` names, oldest first.
+
+    Three dots mean the same as two: what *head* adds since it left *base*,
+    as a pull request shows it. Git's own reading of three dots would add
+    the commits that are only on *base*.
+
+    :raises ConfigError: when the range cannot be read as it was written.
+    """
+    base, _, head = (
+        range_.partition("...") if "..." in range_ else range_.partition("..")
+    )
+    if not base or not head:
+        # Git reads a missing end as HEAD. An unset variable in a script
+        # would then name an empty range, and pass without checking anything.
+        raise ConfigError(
+            f"--rev {range_!r} is missing an end; give both, e.g. origin/main..HEAD"
+        )
+    ends = []
+    for end in (base, head):
+        commit = resolve_commit(end)
+        if not commit:
+            raise ConfigError(
+                f"--rev {end!r} does not resolve to a commit in this repository"
+            )
+        ends.append(commit)
+    commits = commits_between(*ends)
+    # Git lists a range that runs into the end of a shallow clone without an
+    # error: the commits beyond it are absent, and would go unchecked.
+    if commits is None or shallow_ends().intersection(commits):
+        raise ConfigError(
+            f"--rev {range_!r} cannot be listed in full: the clone does not hold "
+            "all of its commits. Fetch the rest with git fetch --unshallow"
+        )
+    return commits
+
+
+def _run_range(
+    rules: list,
+    commits: list[str],
+    context: ValidationContext,
+    args: argparse.Namespace,
+    notices: list[dict[str, str]],
+) -> int:
+    """Check every one of *commits*, and once what is about the whole branch."""
+    engine = ValidationEngine([r for r in rules if r.check not in _ONCE_PER_RANGE])
+    once = ValidationEngine([r for r in rules if r.check in _ONCE_PER_RANGE])
+    # Each commit is read by its own id, with memos of its own.
+    contexts = [
+        replace(context, rev=commit, files_cache={}, agent_findings_cache={})
+        for commit in commits
+    ]
+    subjects = [get_commit_info("s", commit) for commit in commits]
+
+    if args.output_format != "json":
+        parts = [("", once, context)]
+        for commit, subject, commit_context in zip(
+            commits, subjects, contexts, strict=True
+        ):
+            heading = f"{commit[:7]} {subject}"
+            parts.append((heading, engine, commit_context))
+        result = ValidationEngine.validate_range(parts)
+        return EXIT_PASS if result == ValidationResult.PASS else EXIT_FAIL
+
+    outcomes = once.validate_all_detailed(context)
+    statuses = [o.status for o in outcomes]
+    tools: set[str] = set()
+    reports = []
+    for commit, subject, commit_context in zip(
+        commits, subjects, contexts, strict=True
+    ):
+        checked = engine.validate_all_detailed(commit_context)
+        statuses += [o.status for o in checked]
+        report: dict[str, object] = {
+            "sha": commit,
+            "subject": subject,
+            "status": overall_status(o.status for o in checked),
+            "checks": [o.to_dict() for o in checked],
+        }
+        if args.message:
+            found = ai_tools_in(commit_context, author=not context.not_a_commit)
+            tools.update(found)
+            report["ai_tools"] = found
+        reports.append(report)
+    overall = overall_status(statuses)
+    whole: dict[str, object] = {
+        "status": overall,
+        "warnings": count_warnings(statuses),
+        "notices": notices,
+        "checks": [o.to_dict() for o in outcomes],
+        "commits": reports,
+    }
+    if args.message:
+        whole["ai_tools"] = sorted(tools)
+    print(json.dumps(whole, indent=2))
+    return EXIT_FAIL if overall == "fail" else EXIT_PASS
+
+
 def _run_json_output(
     engine: ValidationEngine,
     context: ValidationContext,
@@ -987,6 +1095,7 @@ def main() -> int:
         ):
             args.message = True
 
+        commits: list[str] | None = None
         if args.rev is not None:
             if args.commit_msg_file:
                 parser.error(
@@ -998,7 +1107,13 @@ def main() -> int:
                 return _report_unreadable_repository(repo_error)
             # Fail here, with the revision named, rather than deep inside a
             # validator where the error would surface as a missing message.
-            if not git_rev_parse_verify(args.rev):
+            # A revision can hold two dots itself ("HEAD^{/fix a..b}"), so only what
+            # names no single commit is read as a range.
+            if git_rev_parse_verify(args.rev):
+                pass
+            elif ".." in args.rev:
+                commits = _commits_in_range(args.rev)
+            else:
                 print(
                     f"Error: --rev {args.rev!r} does not resolve to a commit "
                     "in this repository",
@@ -1082,6 +1197,11 @@ def main() -> int:
             if getattr(args, requested) and built_checks.isdisjoint(checks):
                 report_notice(notices, f"--{requested.replace('_', '-')}", hint)
 
+        if commits == []:
+            report_notice(
+                notices, "--rev", f"no commits in {args.rev}, so none was checked"
+            )
+
         engine = ValidationEngine(filtered_rules)
 
         # Resolve validation context inputs. With --rev the commit itself is
@@ -1134,7 +1254,9 @@ def main() -> int:
 
         # Run validation – choose output mode based on --format
         output_format: str = getattr(args, "output_format", "text")
-        if output_format == "json":
+        if commits is not None:
+            exit_code = _run_range(filtered_rules, commits, context, args, notices)
+        elif output_format == "json":
             exit_code = _run_json_output(engine, context, args, notices)
         else:
             result = engine.validate_all(context)

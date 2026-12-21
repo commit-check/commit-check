@@ -419,6 +419,234 @@ class TestRevOption:
         assert any("updated the parser" in v for v in values)
 
 
+class TestRevRange:
+    """--rev <base>..<head> checks every commit a branch adds, in one run."""
+
+    @staticmethod
+    def _git(*args):
+        return subprocess.run(
+            ["git", *args], check=True, capture_output=True, encoding="utf-8"
+        ).stdout.strip()
+
+    def _commit(self, message, *flags):
+        self._git("commit", "-q", "--allow-empty", "-m", message, *flags)
+        return self._git("rev-parse", "HEAD")
+
+    @pytest.fixture
+    def branch(self, tmp_path, monkeypatch):
+        """main, and a branch with a bad, a good and a bad commit on it."""
+        subprocess.run(["git", "init", "-q", "-b", "main", str(tmp_path)], check=True)
+        monkeypatch.chdir(tmp_path)
+        self._git("config", "user.name", "Good Author")
+        self._git("config", "user.email", "good@example.com")
+        self._commit("not checked: on main already")
+        self._git("switch", "-q", "-c", "feature/parser")
+        return [
+            self._commit("updated the parser"),
+            self._commit("feat: add a parser", "-m", "Body."),
+            self._commit("wip", "--author", "x <nonsense>"),
+        ]
+
+    @staticmethod
+    def _run(monkeypatch, *args):
+        monkeypatch.setattr("sys.argv", [CMD, *args])
+        return main()
+
+    @pytest.mark.parametrize("dots", ["..", "..."])
+    def test_every_commit_is_checked_and_named(self, branch, monkeypatch, capsys, dots):
+        assert self._run(monkeypatch, "-m", "--rev", f"main{dots}HEAD") == 1
+        out = capsys.readouterr().out
+        assert out.startswith("✖ Commit rejected by Commit Check · 3 checks failed\n\n")
+        assert out.count("rejected by") == 1
+        assert f"\n{branch[0][:7]} updated the parser\n✖ CC001" in out
+        assert f"\n{branch[2][:7]} wip\n" in out
+        # A commit with nothing to report is not named, nor is one on main.
+        assert "add a parser" not in out
+        assert "on main already" not in out
+
+    def test_a_clean_range_passes_in_silence(self, branch, monkeypatch, capsys):
+        assert self._run(monkeypatch, "-m", "--rev", "HEAD~2..HEAD~1") == 0
+        captured = capsys.readouterr()
+        assert (captured.out, captured.err) == ("", "")
+
+    def test_compact_has_no_header(self, branch, monkeypatch, capsys):
+        assert self._run(monkeypatch, "-m", "--compact", "--rev", "main..HEAD~1") == 1
+        assert capsys.readouterr().out.splitlines() == [
+            f"{branch[0][:7]} updated the parser",
+            "[FAIL] CC001 message: updated the parser",
+        ]
+
+    def test_json_reports_commit_by_commit(self, branch, monkeypatch, capsys):
+        """The branch is judged once; each commit has a verdict of its own,
+        the one a run on that commit alone gives."""
+        flags = ["-m", "--author-email", "--format", "json"]
+        assert self._run(monkeypatch, *flags, "-b", "--rev", "main..HEAD") == 1
+        report = json.loads(capsys.readouterr().out)
+        assert report["status"] == "fail"
+        assert [c["check"] for c in report["checks"]] == ["branch"]
+        assert [c["sha"] for c in report["commits"]] == branch
+        assert [c["subject"] for c in report["commits"]] == [
+            "updated the parser",
+            "feat: add a parser",
+            "wip",
+        ]
+        assert [c["status"] for c in report["commits"]] == ["fail", "pass", "fail"]
+        for commit in report["commits"]:
+            self._run(monkeypatch, *flags, "--rev", commit["sha"])
+            alone = json.loads(capsys.readouterr().out)
+            assert commit["checks"] == alone["checks"]
+            assert commit["ai_tools"] == alone["ai_tools"]
+
+    def test_json_names_the_ai_tools_of_the_whole_range(
+        self, branch, monkeypatch, capsys
+    ):
+        self._commit("fix: a", "-m", "Assisted-by: Claude")
+        self._commit("fix: b", "-m", "Assisted-by: Codex")
+        flags = ["-m", "--format", "json", "--rev", "HEAD~2..HEAD"]
+        assert self._run(monkeypatch, *flags) == 0
+        report = json.loads(capsys.readouterr().out)
+        per_commit = [c["ai_tools"] for c in report["commits"]]
+        assert per_commit == [["Claude Code"], ["OpenAI Codex"]]
+        assert report["ai_tools"] == ["Claude Code", "OpenAI Codex"]
+
+    def test_json_without_message_checks_names_no_ai_tools(
+        self, branch, monkeypatch, capsys
+    ):
+        flags = ["--author-email", "--format", "json", "--rev", "main..HEAD~1"]
+        assert self._run(monkeypatch, *flags) == 0
+        report = json.loads(capsys.readouterr().out)
+        assert "ai_tools" not in report
+        assert all("ai_tools" not in c for c in report["commits"])
+
+    def test_a_bad_branch_name_is_reported_once_above_the_commits(
+        self, branch, monkeypatch, capsys
+    ):
+        self._git("branch", "-m", "nonsense")
+        assert self._run(monkeypatch, "-m", "-b", "--rev", "main..HEAD~1") == 1
+        out = capsys.readouterr().out
+        assert out.startswith("✖ Rejected by Commit Check · 2 checks failed\n")
+        assert out.count("CC201 branch") == 1
+        assert out.index("CC201 branch") < out.index("updated the parser")
+
+    def test_each_commits_own_files_are_checked(
+        self, branch, tmp_path, monkeypatch, capsys
+    ):
+        """A file one commit adds and the next removes is still in history."""
+        (tmp_path / ".env").write_text("TOKEN=1\n", encoding="utf-8")
+        self._git("add", ".env")
+        added = self._commit("feat: add settings")
+        self._git("rm", "-q", ".env")
+        self._commit("fix: remove settings")
+        flags = ["-f", "--files-prohibited-patterns", ".env", "--compact"]
+        assert self._run(monkeypatch, *flags, "--rev", "main..HEAD") == 1
+        assert capsys.readouterr().out.splitlines()[0] == (
+            f"{added[:7]} feat: add settings"
+        )
+
+    def test_skips_and_warnings_name_the_commits(
+        self, branch, tmp_path, monkeypatch, capsys
+    ):
+        (tmp_path / "cchk.toml").write_text(
+            'warn = ["message"]\n[commit]\nignore_authors = ["bot"]\n',
+            encoding="utf-8",
+        )
+        by_bot = [
+            self._commit("anything", "--author", "bot <bot@example.com>")
+            for _ in range(5)
+        ]
+        flags = ["-m", "--subject-min-length=0", "--rev", "main..HEAD"]
+        assert self._run(monkeypatch, *flags) == 0
+        captured = capsys.readouterr()
+        assert "rejected" not in captured.out
+        first, second, third = (sha[:7] for sha in by_bot[:3])
+        assert f" in {first}, {second}, {third}, 2 more" in captured.err
+        assert (
+            f"⚠ warnings (not enforced): message in {branch[0][:7]}, {branch[2][:7]}\n"
+            in captured.err
+        )
+
+    def test_a_subject_cannot_drive_the_terminal(self, branch, monkeypatch, capsys):
+        self._commit("\x1b[31mred")
+        self._run(monkeypatch, "-m", "--rev", "HEAD~1..HEAD")
+        assert "\x1b[31mred" not in capsys.readouterr().out
+
+    def test_dry_run_previews_a_range(self, branch, monkeypatch, capsys):
+        assert self._run(monkeypatch, "-m", "--dry-run", "--rev", "main..HEAD") == 0
+        assert "--dry-run forces exit code 0" in capsys.readouterr().err
+
+    def test_an_empty_range_says_so(self, branch, monkeypatch, capsys):
+        flags = ["-m", "--format", "json", "--rev", "HEAD..HEAD"]
+        assert self._run(monkeypatch, *flags) == 0
+        captured = capsys.readouterr()
+        report = json.loads(captured.out)
+        assert (report["status"], report["commits"]) == ("skip", [])
+        assert report["notices"] == [
+            {
+                "setting": "--rev",
+                "message": "no commits in HEAD..HEAD, so none was checked",
+            }
+        ]
+        assert "no commits in HEAD..HEAD" in captured.err
+
+    @pytest.mark.parametrize(
+        ("rev", "message"),
+        [
+            # What "$BASE..HEAD" and "main..$HEAD" are with the variable unset.
+            ("..HEAD", "missing an end"),
+            ("main..", "missing an end"),
+            ("main...", "missing an end"),
+            ("nope..HEAD", "'nope' does not resolve"),
+            ("main..nope", "'nope' does not resolve"),
+        ],
+    )
+    def test_a_range_that_cannot_be_read_is_an_error(
+        self, branch, monkeypatch, capsys, rev, message
+    ):
+        assert self._run(monkeypatch, "-m", "--rev", rev) == 2
+        assert message in capsys.readouterr().err
+
+    def test_a_revision_with_dots_that_names_one_commit_is_no_range(
+        self, branch, monkeypatch, capsys
+    ):
+        self._commit("fix a..b")
+        self._commit("feat: on top")
+        assert self._run(monkeypatch, "-m", "--compact", "--rev", "HEAD^{/a..b}") == 1
+        assert capsys.readouterr().out == "[FAIL] CC001 message: fix a..b\n"
+
+    def test_a_shallow_clone_that_ends_inside_the_range_is_an_error(
+        self, branch, tmp_path, monkeypatch, capsys
+    ):
+        """git lists what it has without an error; the rest would go unchecked."""
+        clone = tmp_path / "clone"
+        origin = tmp_path.as_uri()
+        self._git("clone", "-q", "--depth=2", origin, str(clone))
+        monkeypatch.chdir(clone)
+        self._git("fetch", "-q", "--depth=1", "origin", "main:base")
+        assert self._run(monkeypatch, "-m", "--rev", "base..HEAD") == 2
+        assert "git fetch --unshallow" in capsys.readouterr().err
+
+    def test_git_failing_to_list_the_range_is_an_error(
+        self, branch, monkeypatch, capsys
+    ):
+        monkeypatch.setattr("commit_check.main.commits_between", lambda *_: None)
+        assert self._run(monkeypatch, "-m", "--rev", "main..HEAD") == 2
+        assert "cannot be listed in full" in capsys.readouterr().err
+
+    def test_messages_and_authors_are_read_in_one_call(self, branch, monkeypatch):
+        """Each rule reads the message again; asked of git every time, a
+        50-commit branch took a minute."""
+        calls = []
+        run = subprocess.run
+
+        def counted(command, *args, **kwargs):
+            calls.append(command[1])
+            return run(command, *args, **kwargs)
+
+        monkeypatch.setattr(subprocess, "run", counted)
+        self._run(monkeypatch, "-m", "--author-name", "--rev", "main..HEAD")
+        assert calls.count("log") == 1
+
+
 class TestFixOption:
     """--fix rewrites a message file whose every failure has a mechanical fix."""
 

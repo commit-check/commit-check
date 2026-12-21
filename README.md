@@ -161,7 +161,8 @@ Priority: CLI > env > TOML > default. Booleans accept `true/false`, `yes/no`,
 | `pull_request.ai_max_changed_lines` | `0` (off) | — | — | A stricter line cap for a pull request with an AI-attributed commit, as for `ai_max_changed_files`. The smaller cap that applies wins (CC505) |
 
 Output and appearance are per-run flags, not configuration: `--format json`,
-`--no-banner`, `--compact`, `--dry-run`, `--rev`, `--config`. Color follows
+`--no-banner`, `--compact`, `--dry-run`, `--rev` (a commit, or a range such as
+`origin/main..HEAD` for every commit on the branch), `--config`. Color follows
 `NO_COLOR` / `FORCE_COLOR`. Long-form descriptions: [commit-check.com/configuration](https://commit-check.com/configuration/)
 
 </details>

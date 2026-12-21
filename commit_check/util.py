@@ -8,6 +8,7 @@ import re
 import subprocess
 import sys
 from collections.abc import Iterable, Sequence
+from pathlib import Path
 from subprocess import CalledProcessError
 
 from commit_check import BOLD, DIM, GREEN, RED, RESET_COLOR, YELLOW
@@ -768,6 +769,36 @@ def git_rev_parse_verify(rev: str) -> bool:
         return False
 
 
+def git(*args: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        ["git", *args],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
+    )
+
+
+def resolve_commit(rev: str) -> str:
+    """The full id of the commit ``rev`` names, or ``""`` when the clone lacks it."""
+    if not rev:
+        return ""
+    result = git(
+        "rev-parse", "--verify", "--quiet", "--end-of-options", f"{rev}^{{commit}}"
+    )
+    return result.stdout.strip() if result.returncode == 0 else ""
+
+
+def shallow_ends() -> set[str]:
+    """The commits a shallow clone stops at: their parents were not fetched."""
+    path = git("rev-parse", "--git-path", "shallow").stdout.strip()
+    try:
+        return set(Path(path).read_text(encoding="ascii").split())
+    except OSError:
+        return set()
+
+
 def is_merge_commit(rev: str = "HEAD") -> bool:
     """Whether git records the commit at *rev* with more than one parent.
 
@@ -822,6 +853,46 @@ def is_pending_merge_message(path: str) -> bool:
     return False
 
 
+#: What :func:`get_commit_info` answers without asking git, by format and full
+#: commit id. An id names one content for good, so an entry is never stale.
+_COMMIT_INFO: dict[tuple[str, str], str] = {}
+
+#: The formats the checks read a commit in.
+_COMMIT_FORMATS = ("s", "b", "B", "an", "ae", "an%x1f%ae")
+
+
+def commits_between(base: str, head: str) -> list[str] | None:
+    """The ids of the commits *head* adds to *base*, oldest first.
+
+    ``None`` when git cannot list them. Their messages and authors are read
+    in the same call, for :func:`get_commit_info`: each rule asks for them
+    again, which over a long branch would be hundreds of git calls.
+    """
+    fields = "%x00".join(("%H", *(f"%{f}" for f in _COMMIT_FORMATS)))
+    listed = git(
+        "log",
+        "--reverse",
+        "--no-show-signature",
+        f"--format={fields}%x00",
+        f"{base}..{head}",
+    )
+    if listed.returncode != 0:
+        return None
+    # A message cannot hold a NUL. Git ends each commit with a newline, which
+    # lands in front of the next one's id.
+    values = listed.stdout.split("\0")[:-1]
+    size = 1 + len(_COMMIT_FORMATS)
+    commits = []
+    for start in range(0, len(values), size):
+        sha = values[start].strip()
+        commits.append(sha)
+        for name, value in zip(
+            _COMMIT_FORMATS, values[start + 1 : start + size], strict=True
+        ):
+            _COMMIT_INFO[name, sha] = value
+    return commits
+
+
 def get_commit_info(format_string: str, sha: str = "HEAD") -> str:
     """Get latest commits information
     :param format_string: could be
@@ -834,6 +905,9 @@ def get_commit_info(format_string: str, sha: str = "HEAD") -> str:
 
     :returns: A `str`.
     """
+    known = _COMMIT_INFO.get((format_string, sha))
+    if known is not None:
+        return known
     try:
         commands = [
             "git",
@@ -1081,6 +1155,11 @@ def print_error_header(
         count = f" {DIM}· {failed} {noun} failed{RESET_COLOR}"
     print(f"{BOLD}{RED}{_symbol('✖', 'x')} {headline}{RESET_COLOR}{count}")
     print()
+
+
+def print_heading(heading: str) -> None:
+    """Print the line that says which commit the failures below it are in."""
+    print(f"{BOLD}{printable(heading)}{RESET_COLOR}")
 
 
 #: Terminals known to render OSC 8 hyperlinks, by ``TERM_PROGRAM``.
