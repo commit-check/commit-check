@@ -562,6 +562,16 @@ def _get_parser() -> argparse.ArgumentParser:
     )
 
     commit_group.add_argument(
+        "--allow-ai-authors",
+        type=parse_list,
+        default=None,
+        metavar="LIST",
+        help="comma-separated AI tools that may author commits under "
+        "--ai-attribution=disclose or require, e.g. Copilot; every other "
+        "rule still checks their commits",
+    )
+
+    commit_group.add_argument(
         "--author-email-pattern",
         type=str,
         default=None,
