@@ -403,9 +403,17 @@ class BaseValidator(ABC):
         return f"{subject}\n\n{body}".strip()
 
     def _author_in_ignore_list(
-        self, context: ValidationContext, pending: bool = False
+        self,
+        context: ValidationContext,
+        pending: bool = False,
+        co_authors: bool = True,
     ) -> bool:
-        """Check if the current author or any co-author is in the ignore list."""
+        """Check if the current author or any co-author is in the ignore list.
+
+        *co_authors* is false for the rules one line of text must not switch
+        off: whoever writes the message writes its ``Co-authored-by:`` lines
+        too, while the author comes from git or from the pull request.
+        """
         ignore_authors = context.config.get("commit", {}).get("ignore_authors", [])
         if not ignore_authors:
             return False
@@ -415,18 +423,21 @@ class BaseValidator(ABC):
             self._skip_reason = f"author {current_author} is in [commit].ignore_authors"
             return True
 
+        if not co_authors:
+            return False
+
         # Check co-authors from the commit message body
         message = self._get_commit_body(context)
         if not message:
             return False
 
         # Trailer keys are case-insensitive to git: "Co-Authored-By:" too.
-        co_authors = re.findall(
+        names = re.findall(
             r"^Co-authored-by:\s*([^<\n]+)\s*(?:<|$)",
             message,
             re.MULTILINE | re.IGNORECASE,
         )
-        for co_author in co_authors:
+        for co_author in names:
             if co_author.strip() in ignore_authors:
                 self._skip_reason = (
                     f"co-author {co_author.strip()} is in [commit].ignore_authors"
@@ -452,14 +463,17 @@ class BaseValidator(ABC):
             return get_commit_info("b", context.rev)
         return get_commit_info("b")
 
-    def _should_skip_commit_validation(self, context: ValidationContext) -> bool:
+    def _should_skip_commit_validation(
+        self, context: ValidationContext, co_authors: bool = True
+    ) -> bool:
         """
         Determine if commit validation should be skipped.
 
-        Skip if the current author or any co-author is in the ignore_authors list
-        for commits, or if no stdin_text, no commit_file, and no commits exist.
+        Skip if the current author or, with *co_authors*, any co-author is in
+        the ignore_authors list for commits, or if no stdin_text, no
+        commit_file, and no commits exist.
         """
-        if self._author_in_ignore_list(context):
+        if self._author_in_ignore_list(context, co_authors=co_authors):
             return True
 
         return (
@@ -1944,7 +1958,7 @@ class AiAttributionValidator(BaseValidator):
     """
 
     def validate(self, context: ValidationContext) -> ValidationResult:
-        if self._should_skip_commit_validation(context):
+        if self._should_skip_commit_validation(context, co_authors=False):
             return ValidationResult.SKIP
 
         message = self._get_commit_message(context)
@@ -2189,7 +2203,7 @@ class AiAuthorValidator(BaseValidator):
     """
 
     def validate(self, context: ValidationContext) -> ValidationResult:
-        if self._should_skip_commit_validation(context):
+        if self._should_skip_commit_validation(context, co_authors=False):
             return ValidationResult.SKIP
 
         name, email = _author_identity(context)
@@ -2477,7 +2491,7 @@ class AiDeclarationValidator(BaseValidator):
     """
 
     def validate(self, context: ValidationContext) -> ValidationResult:
-        if self._should_skip_commit_validation(context):
+        if self._should_skip_commit_validation(context, co_authors=False):
             return ValidationResult.SKIP
 
         options = self.rule.allowed or []
@@ -2633,7 +2647,7 @@ class DescriptionLengthValidator(BaseValidator):
     """
 
     def validate(self, context: ValidationContext) -> ValidationResult:
-        if self._should_skip_commit_validation(context):
+        if self._should_skip_commit_validation(context, co_authors=False):
             return ValidationResult.SKIP
 
         words = own_words(_raw_description(self, context))
@@ -2706,7 +2720,7 @@ class IssueReferenceValidator(BaseValidator):
     """
 
     def validate(self, context: ValidationContext) -> ValidationResult:
-        if self._should_skip_commit_validation(context):
+        if self._should_skip_commit_validation(context, co_authors=False):
             return ValidationResult.SKIP
 
         text = visible_text(self._get_commit_message(context))
