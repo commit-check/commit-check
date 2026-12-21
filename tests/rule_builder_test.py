@@ -623,6 +623,18 @@ class TestDiscloseRuleBuilder:
         )
         assert excinfo.value.setting == "[commit] ai_disclosure_pattern"
 
+    @pytest.mark.parametrize("name", ["Copilot", "GitHub Copilot", "copilot[bot]"])
+    def test_an_allowed_ai_author_stands_for_its_tool(self, name):
+        rules = _ai_rules({"ai_attribution": "disclose", "allow_ai_authors": [name]})
+        assert rules["ai_author"].ignored == ["GitHub Copilot"]
+
+    def test_an_allowed_ai_author_nobody_knows_is_refused(self):
+        with pytest.raises(ConfigError) as excinfo:
+            _ai_rules({"ai_attribution": "require", "allow_ai_authors": ["dependabot"]})
+        assert excinfo.value.setting == "[commit] allow_ai_authors"
+        assert "'dependabot' names no AI tool commit-check knows" in str(excinfo.value)
+        assert "GitHub Copilot" in str(excinfo.value)
+
     def test_the_disclosure_settings_are_inert_under_the_other_policies(self):
         """A setting the policy never reads is not validated."""
         for policy in ("ignore", "forbid"):

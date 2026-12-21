@@ -17,6 +17,7 @@ from fnmatch import fnmatchcase
 from typing import ClassVar
 
 from commit_check import (
+    COPILOT_OPENING_MESSAGE,
     DEFAULT_AI_DISCLOSURE_TRAILERS,
     DEPENDENCY_UPDATE_BOTS,
     GIT_AUTOSQUASH_SUBJECT_PATTERN,
@@ -32,7 +33,11 @@ from commit_check.ai_signatures import (
     detect_ai_signatures,
     has_ai_signature,
 )
-from commit_check.ai_signatures_data import PERSON_TRAILER_KEYS, ROLE_DISCLOSURE
+from commit_check.ai_signatures_data import (
+    COPILOT,
+    PERSON_TRAILER_KEYS,
+    ROLE_DISCLOSURE,
+)
 from commit_check.fixes import (
     fix_branch_type,
     fix_conventional_header,
@@ -486,6 +491,22 @@ class BaseValidator(ABC):
                 return True
         return context.piped_name is None and not has_commits()
 
+    def _opens_a_copilot_pull_request(
+        self, message: str, context: ValidationContext
+    ) -> bool:
+        """Whether this is the "Initial plan" commit Copilot's agent starts with.
+
+        Asked only once a rule is about to fail, so a passing message costs no
+        author lookup.
+        """
+        if (
+            message != COPILOT_OPENING_MESSAGE
+            or detect_ai_author(*_author_identity(context)) != COPILOT.name
+        ):
+            return False
+        self._skip_reason = f'{COPILOT.name} writes "{message}" to open a pull request'
+        return True
+
     def _print_failure(
         self,
         actual_value: str,
@@ -554,6 +575,9 @@ class CommitMessageValidator(BaseValidator):
 
         if self.rule.regex and re.match(self.rule.regex, message):
             return ValidationResult.PASS
+
+        if self._opens_a_copilot_pull_request(message, context):
+            return ValidationResult.SKIP
 
         # Name the correction only when it is mechanical: a type's case or a
         # one-letter slip, a colon that went missing. The corrected header
@@ -1491,6 +1515,9 @@ class BodyValidator(BaseValidator):
         if _body_without_trailers(message):
             return ValidationResult.PASS
 
+        if self._opens_a_copilot_pull_request(message, context):
+            return ValidationResult.SKIP
+
         self._print_failure(message)
         return ValidationResult.FAIL
 
@@ -1958,6 +1985,8 @@ class AiAttributionValidator(BaseValidator):
 
         if self.rule.check != "ai_attribution":
             self._checked_value = message
+            if self._speaks_for_an_allowed_author(message, context):
+                return ValidationResult.PASS
             return self._judge_under_disclose(message, context.not_a_commit)
 
         if self.rule.value != "forbid":
@@ -1965,6 +1994,22 @@ class AiAttributionValidator(BaseValidator):
             return ValidationResult.PASS
         self._checked_value = message
         return self._judge_under_forbid(message, context.not_a_commit)
+
+    def _speaks_for_an_allowed_author(
+        self, message: str, context: ValidationContext
+    ) -> bool:
+        """Whether an ``allow_ai_authors`` tool wrote this and only it shows.
+
+        The author line then discloses the tool already, so its own marks and
+        co-author line ask for nothing more. Another tool's still do, and no
+        tool may sign off: that certifies the DCO, which takes a person.
+        """
+        if not self.rule.ignored or self.rule.check == "ai_signoff":
+            return False
+        author = detect_ai_author(*_author_identity(context))
+        return author in self.rule.ignored and all(
+            s["tool"] == author for s in detect_ai_signatures(message)
+        )
 
     def _judge_under_forbid(self, message: str, not_a_commit: bool) -> ValidationResult:
         signatures = detect_ai_signatures(message)
@@ -2196,7 +2241,7 @@ class AiAuthorValidator(BaseValidator):
         identity = f"{name} <{email}>" if email else name
         self._checked_value = identity
         tool = detect_ai_author(name, email)
-        if tool is None:
+        if tool is None or tool in (self.rule.ignored or ()):
             return ValidationResult.PASS
 
         if _is_pending(context):

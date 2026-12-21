@@ -4307,6 +4307,111 @@ class TestAiAuthorValidator:
         assert result == ValidationResult.SKIP
 
 
+class TestAllowedAiAuthors:
+    """``allow_ai_authors``: a tool may be the author, and is still checked."""
+
+    AGENT = (
+        "copilot-swe-agent[bot]",
+        "198982749+Copilot@users.noreply.github.com",
+    )
+    SQUASH = ("Copilot", "198982749+Copilot@users.noreply.github.com")
+    PERSON = ("Dev Person", "dev@example.com")
+
+    def _failed(self, message, identity, policy, allowed=("Copilot",)):
+        config = get_default_config()
+        config["commit"].update(
+            ai_attribution=policy, allow_ai_authors=list(allowed), require_body=False
+        )
+        engine = ValidationEngine(
+            [
+                rule
+                for rule in RuleBuilder(config).build_all_rules()
+                if rule.check == "message" or rule.check.startswith("ai_")
+            ]
+        )
+        with patch.dict(
+            os.environ,
+            {"GIT_AUTHOR_NAME": identity[0], "GIT_AUTHOR_EMAIL": identity[1]},
+        ):
+            outcomes = engine.validate_all_detailed(
+                ValidationContext(stdin_text=message, config=config)
+            )
+        return {o.rule_id for o in outcomes if o.status == "fail"}
+
+    @pytest.mark.parametrize("policy", ["disclose", "require"])
+    @pytest.mark.parametrize(
+        "identity, message",
+        [
+            (AGENT, "fix: x"),
+            (AGENT, "fix: x\n\nAgent-Logs-Url: https://github.com/copilot/tasks/1"),
+            (
+                SQUASH,
+                (
+                    "fix: x (#1)\n\nCo-authored-by: copilot-swe-agent[bot] "
+                    "<198982749+Copilot@users.noreply.github.com>"
+                ),
+            ),
+        ],
+    )
+    def test_an_allowed_tool_passes_as_the_author(self, policy, identity, message):
+        assert self._failed(message, identity, policy) == set()
+        assert "CC017" in self._failed(message, identity, policy, allowed=())
+
+    def test_its_format_is_still_checked(self):
+        assert self._failed("Update files", self.AGENT, "disclose") == {"CC001"}
+
+    def test_another_tool_is_still_rejected(self):
+        jules = TestAiAuthorValidator.JULES
+        assert self._failed("fix: x", jules, "disclose") == {"CC017"}
+        claude = "fix: x\n\nCo-authored-by: Claude <noreply@anthropic.com>"
+        assert self._failed(claude, self.AGENT, "disclose") == {"CC014", "CC015"}
+
+    def test_a_person_still_discloses_the_same_tool(self):
+        message = "fix: x\n\nCo-authored-by: Copilot <198982749+Copilot@users.noreply.github.com>"
+        assert self._failed(message, self.PERSON, "disclose") == {"CC014", "CC015"}
+
+    def test_no_tool_may_sign_off(self):
+        message = "fix: x\n\nSigned-off-by: Copilot <198982749+Copilot@users.noreply.github.com>"
+        assert self._failed(message, self.AGENT, "disclose") == {"CC016"}
+
+    def test_forbid_does_not_read_it(self):
+        assert self._failed("fix: x", self.AGENT, "forbid") == {"CC017"}
+
+
+class TestCopilotOpeningCommit:
+    """Copilot's agent opens a pull request with an "Initial plan" commit."""
+
+    @pytest.mark.parametrize("check", ["message", "require_body"])
+    @pytest.mark.parametrize(
+        "name, message, expected",
+        [
+            ("copilot-swe-agent[bot]", "Initial plan", ValidationResult.SKIP),
+            ("copilot-swe-agent[bot]", "Initial plans", ValidationResult.FAIL),
+            ("Dev Person", "Initial plan", ValidationResult.FAIL),
+        ],
+    )
+    def test_only_that_message_by_copilot_is_skipped(
+        self, check, name, message, expected
+    ):
+        rule = ValidationRule(check=check, regex=CONVENTIONAL_COMMIT_REGEX)
+        validator = ValidationEngine.VALIDATOR_MAP[check](rule)
+        validator._suppress_output = True
+        email = (
+            "dev@example.com"
+            if name == "Dev Person"
+            else "198982749+Copilot@users.noreply.github.com"
+        )
+        with patch.dict(
+            os.environ, {"GIT_AUTHOR_NAME": name, "GIT_AUTHOR_EMAIL": email}
+        ):
+            result = validator.validate(ValidationContext(stdin_text=message))
+        assert result == expected
+        if expected == ValidationResult.SKIP:
+            assert validator._skip_reason == (
+                'GitHub Copilot writes "Initial plan" to open a pull request'
+            )
+
+
 class TestSkipCoverage:
     """The remaining skip guards, pinned so they cannot regress to PASS.
 
