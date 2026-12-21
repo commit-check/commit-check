@@ -200,6 +200,17 @@ def unknown_setting_warnings(config: dict[str, Any]) -> list[str]:
     return [f"⚠ {message}" for _setting, message in _unknown_settings(config)]
 
 
+def _named(config: dict[str, Any], source: str) -> dict[str, str]:
+    """Each setting in a config file, as ``section.key``, set by *source*."""
+    named = {}
+    for section, value in config.items():
+        if isinstance(value, dict):
+            named.update({f"{section}.{key}": source for key in value})
+        else:
+            named[section] = source
+    return named
+
+
 class ConfigMerger:
     """Merges configurations from multiple sources with priority: CLI > Env > TOML > Defaults."""
 
@@ -394,20 +405,12 @@ class ConfigMerger:
         env_config: dict[str, Any],
     ) -> None:
         """Fill *sources* for :meth:`from_all_sources`, in the order it merges."""
-
-        def add(config: dict[str, Any], source: str) -> None:
-            for section, value in config.items():
-                if isinstance(value, dict):
-                    sources.update({f"{section}.{key}": source for key in value})
-                else:
-                    sources[section] = source
-
         path = find_config_path(config_path or "")
         if path is not None:
             own, parent = own_settings(path)
             if parent:
-                add(toml_config, parent)
-            add(own, path.as_posix())
+                sources.update(_named(toml_config, parent))
+            sources.update(_named(own, path.as_posix()))
         for env_var, (section, key, _) in ConfigMerger.ENV_VAR_MAPPING.items():
             if key in env_config.get(section, {}):
                 sources[f"{section}.{key}"] = env_var
