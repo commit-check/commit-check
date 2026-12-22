@@ -332,6 +332,141 @@ class TestStdinReader:
         assert elapsed < 2
 
 
+class TestPrintConfig:
+    """--print-config prints the policy in force and what set each part of it."""
+
+    @pytest.fixture(autouse=True)
+    def _no_cchk_variables(self, monkeypatch):
+        for name in list(os.environ):
+            if name.startswith("CCHK_"):
+                monkeypatch.delenv(name)
+
+    @pytest.fixture
+    def project(self, tmp_path, monkeypatch):
+        (tmp_path / ".github").mkdir()
+        (tmp_path / ".github" / "cchk.toml").write_text(
+            'inherit_from = "org.toml"\nwarn = ["CC005"]\n'
+            "[commit]\nsubject_max_length = 60\n",
+            encoding="utf-8",
+        )
+        (tmp_path / ".github" / "org.toml").write_text(
+            "[commit]\nsubject_max_length = 50\nsubject_min_length = 9\n"
+            'require_body = true\nai_attribution = "forbid"\n',
+            encoding="utf-8",
+        )
+        monkeypatch.chdir(tmp_path)
+
+    @staticmethod
+    def _run(monkeypatch, capsys, *args):
+        monkeypatch.setattr("sys.argv", [CMD, "--print-config", *args])
+        code = main()
+        return code, capsys.readouterr()
+
+    def test_settings_name_the_source_that_wins(self, project, monkeypatch, capsys):
+        monkeypatch.setenv("CCHK_REQUIRE_BODY", "false")
+        monkeypatch.setenv("CCHK_BODY_MAX_LINE_LENGTH", "")
+        code, captured = self._run(monkeypatch, capsys, "--ai-attribution", "disclose")
+        report = json.loads(captured.out)
+        assert (code, captured.err) == (0, "")
+        commit = report["settings"]["commit"]
+        assert commit["subject_max_length"] == 60
+        assert commit["subject_min_length"] == 9
+        assert commit["require_body"] is False
+        assert commit["ai_attribution"] == "disclose"
+        # An empty number counts as unset, so nothing set that one.
+        assert report["sources"] == {
+            "warn": ".github/cchk.toml",
+            "commit.subject_max_length": ".github/cchk.toml",
+            "commit.subject_min_length": "org.toml",
+            "commit.require_body": "CCHK_REQUIRE_BODY",
+            "commit.ai_attribution": "--ai-attribution",
+        }
+
+    def test_rules_are_the_ones_the_settings_build(self, project, monkeypatch, capsys):
+        _, captured = self._run(monkeypatch, capsys)
+        rules = {r["rule_id"]: r for r in json.loads(captured.out)["rules"]}
+        assert rules["CC004"] == {
+            "rule_id": "CC004",
+            "check": "subject_max_length",
+            "severity": "error",
+            "error": "Subject must be at most 60 characters",
+            "suggest": "Shorten the subject to 60 characters or fewer",
+            "docs_url": "https://commit-check.com/rules/#cc004",
+        }
+        assert rules["CC005"]["severity"] == "warn"
+        assert "CC013" in rules
+        assert "CC012" not in rules
+
+    def test_the_defaults_have_no_source(self, tmp_path, monkeypatch, capsys):
+        monkeypatch.chdir(tmp_path)
+        code, captured = self._run(monkeypatch, capsys)
+        report = json.loads(captured.out)
+        assert (code, report["sources"], report["notices"]) == (0, {}, [])
+        assert report["settings"]["commit"]["subject_max_length"] == 80
+
+    def test_no_force_push_is_named_over_the_file(self, tmp_path, monkeypatch, capsys):
+        monkeypatch.chdir(tmp_path)
+        (tmp_path / "cchk.toml").write_text(
+            "[push]\nallow_force_push = true\n", encoding="utf-8"
+        )
+        _, captured = self._run(monkeypatch, capsys, "--no-force-push")
+        report = json.loads(captured.out)
+        assert report["settings"]["push"]["allow_force_push"] is False
+        assert report["sources"] == {"push.allow_force_push": "--no-force-push"}
+
+    def test_size_caps_are_written_out(self, tmp_path, monkeypatch, capsys):
+        monkeypatch.chdir(tmp_path)
+        (tmp_path / "cchk.toml").write_text(
+            "[pull_request]\nmax_changed_files = 50\nai_max_changed_files = 20\n"
+            "ai_max_changed_lines = 400\n",
+            encoding="utf-8",
+        )
+        _, captured = self._run(monkeypatch, capsys)
+        rules = {r["rule_id"]: r for r in json.loads(captured.out)["rules"]}
+        assert rules["CC504"]["error"] == (
+            "The pull request changes more than 50 or 20 (AI-attributed) files"
+        )
+        assert "max_changed_files or ai_max_changed_files" in rules["CC504"]["suggest"]
+        assert rules["CC505"]["error"] == (
+            "The pull request changes more than 400 (AI-attributed) lines"
+        )
+
+    def test_a_toml_date_is_printed_as_text(self, tmp_path, monkeypatch, capsys):
+        monkeypatch.chdir(tmp_path)
+        (tmp_path / "cchk.toml").write_text(
+            "[jira]\nsince = 2026-01-01\n", encoding="utf-8"
+        )
+        code, captured = self._run(monkeypatch, capsys)
+        assert code == 0
+        assert json.loads(captured.out)["settings"]["jira"] == {"since": "2026-01-01"}
+
+    def test_nothing_is_checked(self, tmp_path, monkeypatch, capsys):
+        """No repository is needed, and a message that would fail is not read."""
+        monkeypatch.chdir(tmp_path)
+        (tmp_path / "msg").write_text("wip", encoding="utf-8")
+        code, captured = self._run(monkeypatch, capsys, "msg", "--branch")
+        assert code == 0
+        assert "checks" not in json.loads(captured.out)
+
+    def test_a_parent_that_cannot_be_read_is_a_notice(
+        self, project, tmp_path, monkeypatch, capsys
+    ):
+        (tmp_path / ".github" / "org.toml").unlink()
+        code, captured = self._run(monkeypatch, capsys)
+        report = json.loads(captured.out)
+        assert code == 0
+        assert [n["setting"] for n in report["notices"]] == ["inherit_from"]
+        assert "org.toml" not in report["sources"].values()
+
+    def test_an_invalid_setting_is_an_error(
+        self, project, tmp_path, monkeypatch, capsys
+    ):
+        (tmp_path / "bad.toml").write_text('warn = ["nope"]\n', encoding="utf-8")
+        code, captured = self._run(monkeypatch, capsys, "-c", "bad.toml")
+        assert (code, captured.out) == (2, "")
+        assert "nope" in captured.err
+
+
 class TestRevOption:
     """--rev names the commit under test, end to end on a real repository."""
 

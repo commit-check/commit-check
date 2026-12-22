@@ -20,7 +20,7 @@ from commit_check.engine import (
     count_warnings,
     overall_status,
 )
-from commit_check.rule_builder import RuleBuilder
+from commit_check.rule_builder import RuleBuilder, ValidationRule
 from commit_check.rules_catalog import (
     AI_TEXT_CHECKS,
     BRANCH_CHECKS,
@@ -401,6 +401,15 @@ def _get_parser() -> argparse.ArgumentParser:
         action="store_true",
         default=False,
         help="show compact one-line-per-failure output (implies --no-banner)",
+    )
+
+    output_group.add_argument(
+        "--print-config",
+        action="store_true",
+        default=False,
+        help="print the settings and rules in force as JSON, with the file, "
+        "parent config, variable or flag that set each one, and exit without "
+        "checking anything",
     )
 
     # Commit message configuration options
@@ -960,6 +969,53 @@ def _run_json_output(
     return 1 if overall == "fail" else 0
 
 
+def _rule_texts(rule: ValidationRule) -> dict[str, str]:
+    """A rule's error and suggestion, with no placeholder left in them.
+
+    CC504 and CC505 hold two caps, one for every pull request and one for
+    AI-attributed ones, and only a run knows which applies: name both.
+    """
+    error, suggest = rule.error or "", rule.suggest or ""
+    if rule.check in PR_FILES_CHECKS:
+        caps = {key: cap for key, cap in rule.value.items() if cap}
+        limits = " or ".join(
+            f"{cap} (AI-attributed)" if key.startswith("ai_") else str(cap)
+            for key, cap in caps.items()
+        )
+        error = error.format(max_files=limits, max_lines=limits)
+        suggest = suggest.format(setting=" or ".join(caps))
+    return {"error": error, "suggest": suggest}
+
+
+def _print_config(
+    config: dict,
+    sources: dict[str, str],
+    rules: list,
+    notices: list[dict[str, str]],
+) -> None:
+    """What ``--print-config`` prints: the policy to follow, before it is broken."""
+    report = {
+        "settings": config,
+        # A setting that is not named here is at its default.
+        "sources": sources,
+        "notices": notices,
+        "rules": [
+            {
+                "rule_id": rule.rule_id,
+                "check": rule.check,
+                "severity": rule.severity,
+                **_rule_texts(rule),
+                "docs_url": rule.docs_url or "",
+            }
+            for rule in rules
+            # ignore_authors builds a rule of its own that reports nothing.
+            if rule.rule_id
+        ],
+    }
+    # TOML has dates, JSON does not.
+    print(json.dumps(report, indent=2, default=str))
+
+
 def main() -> int:
     """The main entrypoint of commit-check program."""
     _reconfigure_io()
@@ -1050,12 +1106,16 @@ def main() -> int:
         # Each setting found not to be in force is printed on stderr and
         # collected here, for the JSON result.
         notices: list[dict[str, str]] = []
-        config_data = ConfigMerger.from_all_sources(args, args.config, notices)
+        sources: dict[str, str] = {}
+        config_data = ConfigMerger.from_all_sources(
+            args, args.config, notices, sources if args.print_config else None
+        )
 
         # When --no-force-push is explicitly passed, override allow_force_push to
         # False so the rule is built even if the TOML config defaults to True.
         if args.no_force_push:
             config_data.setdefault("push", {})["allow_force_push"] = False
+            sources["push.allow_force_push"] = "--no-force-push"
 
         # Build validation rules from config
         try:
@@ -1073,6 +1133,10 @@ def main() -> int:
                 raise
             source = args.config or find_config_path()
             raise ConfigError(f"{source}: {e}" if source else str(e)) from e
+
+        if args.print_config:
+            _print_config(config_data, sources, all_rules, notices)
+            return EXIT_PASS
 
         # Determine which checks to run
         requested_checks = _get_requested_checks(args)

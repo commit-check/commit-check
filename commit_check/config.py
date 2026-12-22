@@ -357,6 +357,17 @@ def find_config_path(path_hint: str = "") -> Path | None:
     return None
 
 
+def own_settings(path: Path) -> tuple[dict[str, Any], str | None]:
+    """What the file at *path* sets itself, and the parent it inherits from.
+
+    :func:`load_config` returns the two merged, which no longer says which of
+    them a setting came from.
+    """
+    config = _load_toml_file(path)
+    parent = config.pop("inherit_from", None)
+    return config, parent if parent and isinstance(parent, str) else None
+
+
 def load_config(
     path_hint: str = "", notices: list[dict[str, str]] | None = None
 ) -> dict[str, Any]:
