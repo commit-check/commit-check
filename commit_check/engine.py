@@ -77,6 +77,7 @@ from commit_check.util import (
     is_merge_commit,
     is_pending_merge_message,
     print_error_header,
+    print_heading,
     print_quoted_message,
     read_commit_message_file,
     rejection_headline,
@@ -2230,6 +2231,17 @@ def _is_pending(context: ValidationContext) -> bool:
     )
 
 
+def _named_with_commits(found: dict[str, list[str]]) -> list[str]:
+    """Each check with the commits it was found in, for the one-line notices."""
+    names = []
+    for name, commits in found.items():
+        shown = [commit for commit in commits[:3] if commit]
+        if len(commits) > 3:
+            shown.append(f"{len(commits) - 3} more")
+        names.append(f"{name} in {', '.join(shown)}" if shown else name)
+    return names
+
+
 def ai_tools_in(context: ValidationContext, *, author: bool) -> list[str]:
     """The AI tools the message under test names, sorted, whatever the policy.
 
@@ -3036,6 +3048,47 @@ class ValidationEngine:
         self._print_notices(skipped, warned)
         # Only an enforced rule fails the run; a warning is reported and done.
         return ValidationResult.FAIL if failed else ValidationResult.PASS
+
+    @staticmethod
+    def validate_range(
+        parts: list[tuple[str, ValidationEngine, ValidationContext]],
+    ) -> ValidationResult:
+        """:meth:`validate_all` for a branch: one header, then part by part.
+
+        Each part is a heading, what to run and on what: a commit under its
+        id and subject, or under no heading the checks that are about the
+        branch as a whole.
+        """
+        runs = [
+            (heading, context, engine._run_validators(context))
+            for heading, engine, context in parts
+        ]
+        all_failed = [check for _, _, (failed, *_) in runs for check in failed]
+        if all_failed:
+            context = runs[0][1]
+            if not context.no_banner and not context.compact:
+                print_error_header(
+                    rejection_headline(all_failed), failed=len(all_failed)
+                )
+        # The header stands above every part, so no part prints its own.
+        print_error_header.has_been_called = True
+
+        # The same check is often skipped in many commits (every one by an
+        # ignored author, say): one line names it, not one line a commit.
+        skipped_in: dict[str, list[str]] = {}
+        warned_in: dict[str, list[str]] = {}
+        for heading, context, (failed, warned, skipped, blocks) in runs:
+            if blocks and heading:
+                print_heading(heading)
+            ValidationEngine._print_blocks(context, failed, blocks)
+            commit = heading.partition(" ")[0]
+            for names, found in ((skipped, skipped_in), (warned, warned_in)):
+                for name in names:
+                    found.setdefault(name, []).append(commit)
+        ValidationEngine._print_notices(
+            _named_with_commits(skipped_in), _named_with_commits(warned_in)
+        )
+        return ValidationResult.FAIL if all_failed else ValidationResult.PASS
 
     def _run_validators(
         self, context: ValidationContext

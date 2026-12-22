@@ -24,13 +24,13 @@ import urllib.error
 import urllib.request
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from pathlib import Path
 
 from .config_merger import ConfigMerger
 from .engine import ValidationContext, ValidationEngine, ValidationResult
 from .main import _VersionAction
 from .rule_builder import RuleBuilder, ValidationRule
 from .rules_catalog import PR_FILES_CHECKS, RULES_BY_CHECK
+from .util import git, resolve_commit, shallow_ends
 
 # Option name -> on by default. The names are the Action's input names.
 CHECKS: dict[str, bool] = {
@@ -167,27 +167,6 @@ def find_request(env: Mapping[str, str]) -> Request | None:
     return None
 
 
-def git(*args: str) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
-        ["git", *args],
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        check=False,
-    )
-
-
-def resolve_commit(rev: str) -> str:
-    """The full id of the commit ``rev`` names, or ``""`` when the clone lacks it."""
-    if not rev:
-        return ""
-    result = git(
-        "rev-parse", "--verify", "--quiet", "--end-of-options", f"{rev}^{{commit}}"
-    )
-    return result.stdout.strip() if result.returncode == 0 else ""
-
-
 def subject_of(rev: str) -> str:
     """The commit's subject line, safe to print: it is text anyone can write."""
     subject = git("log", "-1", "--format=%s", "--end-of-options", rev).stdout.strip()
@@ -196,15 +175,6 @@ def subject_of(rev: str) -> str:
 
 def is_ancestor(commit: str, of: str) -> bool:
     return git("merge-base", "--is-ancestor", commit, of).returncode == 0
-
-
-def shallow_ends() -> set[str]:
-    """The commits a shallow clone stops at: their parents were not fetched."""
-    path = git("rev-parse", "--git-path", "shallow").stdout.strip()
-    try:
-        return set(Path(path).read_text(encoding="ascii").split())
-    except OSError:
-        return set()
 
 
 def shallow_hint(request: Request) -> str:
