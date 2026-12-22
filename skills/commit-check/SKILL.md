@@ -27,6 +27,12 @@ commit-check.toml
 
 Read it before you write a commit. It is the project's own rulebook: allowed commit types, subject length, the width to wrap the body at (`body_max_line_length`), whether a body or a `Signed-off-by` trailer is required, branch prefixes, and the AI attribution policy. If there is no file, the defaults apply: [Conventional Commits](https://www.conventionalcommits.org) messages and [Conventional Branch](https://conventionalbranch.org) names.
 
+If the file has `inherit_from`, part of the policy lives in another file. From version 2.29.0, print the settings and rules that apply, inherited ones included:
+
+```bash
+commit-check --print-config
+```
+
 Check that the CLI is available with `commit-check --version`. If it is not installed, use `uvx commit-check` in place of `commit-check` in the commands below.
 
 ## 2. Check the message before you commit
@@ -92,6 +98,12 @@ printf '%s\n' "$PR_BODY" | commit-check --pr-body --compact
 ```bash
 commit-check --branch --compact          # current branch name
 commit-check --author-name --author-email --compact
+```
+
+Before you push, check every commit the branch adds, not only the last one (from version 2.29.0; use the pull request's target branch in place of `origin/main`):
+
+```bash
+commit-check --message --branch --rev origin/main..HEAD --compact
 ```
 
 If the branch name fails, create a new branch with a compliant name and move your commits to it. Do not rename a branch that already has an open pull request without asking the user.
