@@ -29,6 +29,14 @@ Read it before you write a commit. It is the project's own rulebook: allowed com
 
 Check that the CLI is available with `commit-check --version`. If it is not installed, use `uvx commit-check` in place of `commit-check` in the commands below.
 
+If the file has `inherit_from`, part of the policy lives in another file. From version 2.29.0, print the settings and rules that apply, inherited ones included:
+
+```bash
+commit-check --print-config
+```
+
+If its `notices` say the inherited file could not be loaded, tell the user: the output then holds only part of the policy.
+
 ## 2. Check the message before you commit
 
 Pipe the message you plan to use into the CLI:
@@ -92,6 +100,13 @@ printf '%s\n' "$PR_BODY" | commit-check --pr-body --compact
 ```bash
 commit-check --branch --compact          # current branch name
 commit-check --author-name --author-email --compact
+```
+
+Before you push, check every commit the branch adds, not only the last one (from version 2.29.0). Use the remote and branch the pull request targets in place of `origin` and `main`, for example `upstream/main` in a fork, and fetch it first, or commits already merged there are checked too:
+
+```bash
+git fetch origin main
+commit-check --message --branch --rev origin/main..HEAD --compact
 ```
 
 If the branch name fails, create a new branch with a compliant name and move your commits to it. Do not rename a branch that already has an open pull request without asking the user.
