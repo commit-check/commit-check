@@ -102,11 +102,11 @@ commit-check --branch --compact          # current branch name
 commit-check --author-name --author-email --compact
 ```
 
-Before you push, check every commit the branch adds, not only the last one (from version 2.29.0). Use the remote and branch the pull request targets in place of `origin` and `main`, for example `upstream/main` in a fork, and fetch it first, or commits already merged there are checked too:
+Before you push, check every commit the branch adds, not only the last one (from version 2.29.0). Use the remote and branch the pull request targets in place of `origin` and `main`, for example `upstream` in a fork. The fetch keeps commits already merged there out of the range:
 
 ```bash
-git fetch origin main
-commit-check --message --branch --rev origin/main..HEAD --compact
+git fetch origin main &&
+  commit-check --message --branch --rev FETCH_HEAD..HEAD --compact
 ```
 
 If the branch name fails, create a new branch with a compliant name and move your commits to it. Do not rename a branch that already has an open pull request without asking the user.
