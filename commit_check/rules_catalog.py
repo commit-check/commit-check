@@ -238,6 +238,17 @@ COMMIT_RULES = [
         error="An AI tool is the commit author",
         suggest="Author the commit yourself: git commit --amend --reset-author",
     ),
+    # Apart from ai_attribution on purpose: a project can welcome disclosed
+    # AI help and still keep out links only their owner can open. It comes
+    # after CC014, which reads the same line as a sign of AI help: --fix then
+    # writes the disclosure before the link goes.
+    RuleCatalogEntry(
+        rule_id="CC019",
+        check="allow_ai_session_links",
+        regex=None,
+        error="Links to AI sessions are not allowed",
+        suggest="Remove the AI session link and re-commit",
+    ),
 ]
 
 # Push rules
@@ -428,12 +439,20 @@ MESSAGE_CHECKS: frozenset[str] = frozenset(
     for entry in COMMIT_RULES
     if entry.check not in {"author_name", "author_email", "ignore_authors"}
 )
-#: What ``--ai-attribution-only`` runs: the AI attribution a text makes (CC013 to CC016),
-#: for text that is not a commit, such as a pull request description, and the
-#: AI declaration a description must make (CC501). CC017 is left out: it
-#: judges a commit's author, which such text does not have.
+#: What ``--ai-attribution-only`` runs: the AI attribution a text makes (CC013 to CC016)
+#: and the AI sessions it links (CC019), for text that is not a commit, such as
+#: a pull request description, and the AI declaration a description must make
+#: (CC501). CC017 is left out: it judges a commit's author, which such text
+#: does not have.
 AI_TEXT_CHECKS: frozenset[str] = frozenset(
-    {"ai_attribution", "ai_disclosure", "ai_co_author", "ai_signoff", "ai_declaration"}
+    {
+        "ai_attribution",
+        "ai_disclosure",
+        "ai_co_author",
+        "ai_signoff",
+        "allow_ai_session_links",
+        "ai_declaration",
+    }
 )
 #: What ``--pr-body`` runs: every rule a pull or merge request description
 #: can meet, the AI ones above and the other pull request rules (CC502).

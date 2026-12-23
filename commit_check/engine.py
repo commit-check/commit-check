@@ -31,6 +31,7 @@ from commit_check.agent_config import load_settings as load_agent_settings
 from commit_check.ai_signatures import (
     detect_ai_author,
     detect_ai_signatures,
+    find_session_links,
     has_ai_signature,
 )
 from commit_check.ai_signatures_data import (
@@ -2213,6 +2214,55 @@ class AiAttributionValidator(BaseValidator):
         return ValidationResult.FAIL
 
 
+#: A line that holds a link and at most a label for it: a trailer, a bare URL,
+#: "Link to Devin run: https://...".
+_BARE_LINK = re.compile(r"(?:[A-Za-z][\w -]*:[ \t]*)?\S+")
+
+
+class AiSessionLinkValidator(BaseValidator):
+    """Rejects a link to an AI tool's session (CC019).
+
+    Independent of ``ai_attribution``: "say AI helped" and "do not publish my
+    session" are separate wishes, and many projects have both.
+    """
+
+    def validate(self, context: ValidationContext) -> ValidationResult:
+        if self._should_skip_commit_validation(context, co_authors=False):
+            return ValidationResult.SKIP
+
+        message = self._get_commit_message(context)
+        self._checked_value = message
+        links = find_session_links(message)
+        if not links:
+            return ValidationResult.PASS
+
+        # The tool is named, not the link: a report is often as public as the
+        # commit, and outlives the commit once the link is taken out.
+        tools = ", ".join(sorted({tool for tool, _ in links}))
+        self._print_failure(
+            tools,
+            error=f"Links to AI sessions are not allowed — detected: {tools}",
+            suggest=(
+                "Remove the AI session link"
+                if context.not_a_commit
+                else self.rule.suggest
+            ),
+            fix=self._without(message, [line for _, line in links]),
+        )
+        return ValidationResult.FAIL
+
+    @staticmethod
+    def _without(message: str, lines: list[str]) -> str | None:
+        """*message* without *lines*, when each is nothing but its link.
+
+        A subject, or a sentence with a link in it, is the author's to reword.
+        """
+        subject = message.split("\n", 1)[0].strip()
+        if any(line == subject or not _BARE_LINK.fullmatch(line) for line in lines):
+            return None
+        return strip_lines_containing(message, lines)
+
+
 def _author_identity(context: ValidationContext) -> tuple[str, str]:
     """The author of the commit under test, as ``(name, email)``.
 
@@ -2968,7 +3018,7 @@ def _marked_lines(message: str, blocks: list[tuple[dict, str]]) -> set[int]:
         if check in _SUBJECT_CHECKS and _quotes(message, check, value):
             marked.add(0)
         fix = rule_dict.get("fix") or ""
-        if check.startswith("ai_") and fix:
+        if fix and (check.startswith("ai_") or check == "allow_ai_session_links"):
             marked |= _removed_lines(lines, fix)
         if check == "body_max_line_length" and _quotes(message, check, value):
             marked |= set(long_body_lines(message, rule_dict["value"]))
@@ -3017,6 +3067,7 @@ class ValidationEngine:
         "ai_co_author": AiAttributionValidator,
         "ai_signoff": AiAttributionValidator,
         "ai_author": AiAuthorValidator,
+        "allow_ai_session_links": AiSessionLinkValidator,
         "ai_declaration": AiDeclarationValidator,
         "issue_reference": IssueReferenceValidator,
         "description_min_length": DescriptionLengthValidator,

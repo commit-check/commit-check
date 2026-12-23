@@ -411,7 +411,10 @@ class Job:
             self.check_title(request)
         built = configured_rules()
         rules = [rule for rule in built or [] if rule.check in DESCRIPTION_CHECKS]
-        if self.settings["pr-body-ai-attribution"] or built is None or rules:
+        # CC019 turns the check on too, but stays out of *rules*: a link in the
+        # part GitLab passed is there whatever the rest of the text says.
+        links = any(rule.check == "allow_ai_session_links" for rule in built or [])
+        if self.settings["pr-body-ai-attribution"] or built is None or rules or links:
             self.check_description(request, rules)
         if built is None or any(rule.check in PR_FILES_CHECKS for rule in built):
             # CC504 and CC505 count the request's net change, so they run

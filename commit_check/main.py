@@ -275,10 +275,11 @@ def _get_parser() -> argparse.ArgumentParser:
     check_group.add_argument(
         "--ai-attribution-only",
         action="store_true",
-        help="check only the AI attribution of the message (CC013 to CC016), "
-        "for text that is not a commit message, such as a pull request "
-        "description, and its AI declaration when [pull_request] "
-        "ai_declaration_checkboxes is set (CC501); implies --message",
+        help="check only the AI attribution of the message (CC013 to CC016) "
+        "and its AI session links (CC019), for text that is not a commit "
+        "message, such as a pull request description, and its AI declaration "
+        "when [pull_request] ai_declaration_checkboxes is set (CC501); implies "
+        "--message",
     )
     check_group.add_argument(
         "--pr-title",
@@ -293,9 +294,10 @@ def _get_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="check a pull or merge request description piped on stdin against "
         "every rule a description can meet: its AI attribution (CC013 to "
-        "CC016), its AI declaration (CC501), its issue reference (CC502) and its "
-        "length (CC503), each when the config turns it on; with --ai-attribution "
-        "ignore, the AI rules and the declaration are left out; implies --message",
+        "CC016), its AI session links (CC019), its AI declaration (CC501), its "
+        "issue reference (CC502) and its length (CC503), each when the config "
+        "turns it on; with --ai-attribution ignore, the AI attribution rules "
+        "and the declaration are left out; implies --message",
     )
     check_group.add_argument(
         "--pr-files",
@@ -585,6 +587,15 @@ def _get_parser() -> argparse.ArgumentParser:
         help="comma-separated AI tools that may author commits under "
         "--ai-attribution=disclose or require, e.g. Copilot; every other "
         "rule still checks their commits",
+    )
+
+    commit_group.add_argument(
+        "--allow-ai-session-links",
+        type=parse_bool,
+        default=None,
+        metavar="BOOL",
+        help="allow links to an AI tool's session, such as the Claude-Session "
+        "trailer (true/false)",
     )
 
     commit_group.add_argument(

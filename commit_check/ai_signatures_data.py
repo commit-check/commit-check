@@ -80,11 +80,15 @@ class KnownAiTool:
         in free text — the value of a disclosure trailer, say — so a generic
         ``Assisted-by:`` match can still be attributed to the tool it names.
         Compiled on first use of :attr:`name_pattern`.
+    :param session_link: A regex for a link to one of the tool's sessions
+        (a run, a task, a thread, as each vendor calls it), found anywhere in
+        a line. Such a page usually opens only for the person who ran it.
     """
 
     name: str
     patterns: list[AiSignaturePattern] = field(default_factory=list)
     names: str | None = None
+    session_link: str | None = None
 
     @cached_property
     def name_pattern(self) -> re.Pattern[str] | None:
@@ -209,9 +213,11 @@ def _body_marker(pattern: str, description: str = "") -> AiSignaturePattern:
 # ---------------------------------------------------------------------------
 
 # --- Anthropic Claude Code / Claude CLI ---
+_CLAUDE_SESSION_URL = r"https://claude\.ai/code/session_[A-Za-z0-9]+"
 CLAUDE_CODE = KnownAiTool(
     name="Claude Code",
     names=r"\bclaude\b|anthropic",
+    session_link=rf"^Claude-Session[ \t]*:[ \t]*\S|{_CLAUDE_SESSION_URL}",
     patterns=[
         # Standard Co-authored-by trailer added by Claude Code.
         # When an email is present, anchor to known AI noreply addresses
@@ -248,7 +254,7 @@ CLAUDE_CODE = KnownAiTool(
         # Only a line that is nothing but the link counts: a sentence that
         # cites a session is discussing one.
         _body_marker(
-            r"^[ \t]*https://claude\.ai/code/session_[A-Za-z0-9]+[ \t]*$",
+            rf"^[ \t]*{_CLAUDE_SESSION_URL}[ \t]*$",
             "Claude Code session link",
         ),
         # Session ID trailer (Claude Code sometimes adds this)
@@ -266,6 +272,7 @@ CLAUDE_CODE = KnownAiTool(
 COPILOT = KnownAiTool(
     name="GitHub Copilot",
     names=r"copilot(?:-swe-agent)?",
+    session_link=r"^Agent-Logs-Url[ \t]*:[ \t]*\S",
     patterns=[
         *_identity(
             r"Copilot(?:[ \t]*<\d+\+Copilot@users\.noreply\.github\.com>)?",
@@ -282,16 +289,18 @@ COPILOT = KnownAiTool(
 )
 
 # --- OpenAI Codex ---
+_CODEX_TASK_URL = r"https://chatgpt\.com/codex/tasks/task_\w+"
 CODEX = KnownAiTool(
     name="OpenAI Codex",
     names=r"codex",
+    session_link=_CODEX_TASK_URL,
     patterns=[
         *_identity(r"Codex[ \t]*(?:<[^>\n]*>)?", "Codex"),
         # Codex in the cloud commits through its GitHub App.
         *_app_bot("chatgpt-codex-connector"),
         # A Codex cloud pull request links its task in the description:
         # ``Codex Cloud task: https://chatgpt.com/codex/tasks/task_e_...``.
-        _body_marker(r"https://chatgpt\.com/codex/tasks/task_\w+", "Codex task link"),
+        _body_marker(_CODEX_TASK_URL, "Codex task link"),
     ],
 )
 
@@ -305,9 +314,13 @@ GEMINI = KnownAiTool(
 )
 
 # --- Cursor ---
+_CURSOR_AGENT_URL = (
+    r"https://cursor\.com/(?:agents/|background-agent\?bcId=)bc-[0-9a-f-]+"
+)
 CURSOR = KnownAiTool(
     name="Cursor",
     names=r"cursor",
+    session_link=_CURSOR_AGENT_URL,
     patterns=[
         *_identity(r"Cursor(?: Agent)?[ \t]*(?:<[^>\n]*>)?", "Cursor"),
         # Cursor's agent signs as ``Cursor Agent <cursoragent@cursor.com>``;
@@ -317,10 +330,7 @@ CURSOR = KnownAiTool(
         *_app_bot("cursor"),
         # The "Open in Web" / "Open in Cursor" footer of a background agent's
         # pull request links the agent run.
-        _body_marker(
-            r"https://cursor\.com/(?:agents/|background-agent\?bcId=)bc-[0-9a-f-]+",
-            "Cursor agent link",
-        ),
+        _body_marker(_CURSOR_AGENT_URL, "Cursor agent link"),
         # Cursor's own mark on commits it writes:
         # https://forum.cursor.com/t/allow-disabling-made-with-cursor-commit-trailer/154494
         _trailer(
@@ -334,9 +344,11 @@ CURSOR = KnownAiTool(
 # ``158243242+devin-ai-integration[bot]@users.noreply.github.com``.
 # "Devin" alone is a person's name, so with an address it counts only when
 # the address is the app's.
+_DEVIN_SESSION_URL = r"https://app\.devin\.ai/sessions/[0-9a-f]{32}"
 DEVIN = KnownAiTool(
     name="Devin",
     names=r"devin(?:-ai-integration)?",
+    session_link=_DEVIN_SESSION_URL,
     patterns=[
         *_identity(r"Devin AI[ \t]*(?:<[^>\n]*>)?", "Devin AI"),
         *_identity(
@@ -351,9 +363,7 @@ DEVIN = KnownAiTool(
             "... <N+devin-ai-integration[bot]@users.noreply.github.com>",
         ),
         # Devin's pull requests link the run: ``Link to Devin run: https://...``.
-        _body_marker(
-            r"https://app\.devin\.ai/sessions/[0-9a-f]{32}", "Devin session link"
-        ),
+        _body_marker(_DEVIN_SESSION_URL, "Devin session link"),
     ],
 )
 
@@ -396,6 +406,7 @@ TABBY = KnownAiTool(
 AMP = KnownAiTool(
     name="Amp",
     names=r"amp|ampcode",
+    session_link=r"^Amp-Thread-ID[ \t]*:[ \t]*\S",
     patterns=[
         # "Amp" is a short word, so when an address is present it must be
         # Amp's own.
@@ -433,15 +444,17 @@ FACTORY_DROID = KnownAiTool(
 # Commits as the google-labs-jules[bot] app, or co-authors with the user
 # when Commit Authoring says so: https://jules.google/docs/changelog/2026-02-19
 # "Jules" alone is a person's name, so only the app's name counts.
+_JULES_TASK_URL = r"https://jules\.google\.com/task/\d+"
 JULES = KnownAiTool(
     name="Jules",
     names=r"google-labs-jules|jules",
+    session_link=_JULES_TASK_URL,
     patterns=[
         *_identity(
             r"google-labs-jules\[bot\][ \t]*(?:<[^>\n]*>)?", "google-labs-jules[bot]"
         ),
         # ``PR created automatically by Jules for task [N](https://jules.google.com/task/N)``.
-        _body_marker(r"https://jules\.google\.com/task/\d+", "Jules task link"),
+        _body_marker(_JULES_TASK_URL, "Jules task link"),
     ],
 )
 

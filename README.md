@@ -75,14 +75,14 @@ Hooks for authors, tags, force pushes and files: [pre-commit guide](https://comm
 | Check | Rules |
 |---|---|
 | **Commit message**<br>`--message`<br>Conventional Commits, subject length, case and mood, WIP and fixup commits, body and its line length, sign-off | CC001–CC012, CC018 |
-| **AI attribution**<br>`--message`<br>Forbid it, or require an `Assisted-by:` disclosure | CC013–CC017 |
+| **AI attribution**<br>`--message`<br>Forbid it, or require an `Assisted-by:` disclosure; keep out links to AI sessions | CC013–CC017, CC019 |
 | **Author name and email**<br>`--author-name`<br>`--author-email` | CC101–CC102 |
 | **Branch name**<br>`--branch`<br>Conventional Branch, rebased onto a target | CC201–CC202 |
 | **Force push**<br>`--no-force-push` | CC301 |
 | **Committed files**<br>`--files`<br>Size, forbidden paths, path length | CC302–CC304 |
 | **Tag name**<br>`--tag`<br>SemVer or your own pattern | CC401 |
-| **Pull or merge request title**<br>`--pr-title`<br>The message rules a one-line title can meet | CC001–CC010, CC013–CC016 |
-| **Pull request description**<br>`--pr-body`<br>Its AI attribution, one ticked AI declaration box, a named issue, enough in the author's own words | CC013–CC016, CC501–CC503 |
+| **Pull or merge request title**<br>`--pr-title`<br>The message rules a one-line title can meet | CC001–CC010, CC013–CC016, CC019 |
+| **Pull request description**<br>`--pr-body`<br>Its AI attribution and session links, one ticked AI declaration box, a named issue, enough in the author's own words | CC013–CC016, CC019, CC501–CC503 |
 | **Pull request size**<br>`--pr-files`<br>How many files and lines it changes, with stricter caps when AI helped | CC504–CC505 |
 
 Every rule, with examples: [commit-check.com/rules](https://commit-check.com/rules/)
@@ -131,11 +131,12 @@ Priority: CLI > env > TOML > default. Booleans accept `true/false`, `yes/no`,
 | `commit.require_body` | `false` | `--require-body` | `CCHK_REQUIRE_BODY` | Require a commit body (CC011) |
 | `commit.body_max_line_length` | `0` | `--body-max-line-length` | `CCHK_BODY_MAX_LINE_LENGTH` | Maximum length of a body line (CC018); `0` turns it off. Lines with a URL, a single word with no space (a path, a hash) and the trailer block are not counted, and `dependabot[bot]` and `renovate[bot]` commits skip it |
 | `commit.require_signed_off_by` | `false` | `--require-signed-off-by` | `CCHK_REQUIRE_SIGNED_OFF_BY` | Require a `Signed-off-by:` trailer (CC012) |
-| `commit.ignore_authors` | `[]` | `--ignore-authors` | `CCHK_IGNORE_AUTHORS` | Authors and co-authors whose commits skip the commit checks. The AI rules (CC013 to CC017) and the pull request description rules (CC501 to CC503) skip only on the author: a `Co-authored-by:` line does not turn them off |
+| `commit.ignore_authors` | `[]` | `--ignore-authors` | `CCHK_IGNORE_AUTHORS` | Authors and co-authors whose commits skip the commit checks. The AI rules (CC013 to CC017, CC019) and the pull request description rules (CC501 to CC503) skip only on the author: a `Co-authored-by:` line does not turn them off |
 | `commit.ai_attribution` | `"ignore"` | `--ai-attribution` | `CCHK_AI_ATTRIBUTION` | `ignore`, `forbid`, `disclose` or `require`. `forbid` rejects commits carrying known AI tool signatures (CC013); `disclose` accepts AI assistance disclosed with one of `ai_disclosure_trailers` (CC014) and rejects the tool as a co-author (CC015) or as a sign-off (CC016); `require` is `disclose` with a disclosure on every commit, `Assisted-by: none` when no AI tool helped (merge, revert and fixup commits are not asked); all reject a commit whose author is an AI tool (CC017) |
 | `commit.ai_disclosure_trailers` | `Assisted-by, Generated-by` | `--ai-disclosure-trailers` | `CCHK_AI_DISCLOSURE_TRAILERS` | Trailers that disclose AI assistance under `disclose` and `require`; the first is the one a fix is written with. List `Co-authored-by` to accept the tool as a co-author |
 | `commit.ai_disclosure_pattern` | `""` | `--ai-disclosure-pattern` | `CCHK_AI_DISCLOSURE_PATTERN` | Regex the disclosure's value must match under `disclose` and `require`, e.g. `^\S+/\S+` for `agent/model`; empty accepts any value, but a trailer with no value at all is always reported |
 | `commit.allow_ai_authors` | `[]` | `--allow-ai-authors` | `CCHK_ALLOW_AI_AUTHORS` | AI tools CC017 accepts as the commit author under `disclose` and `require`, e.g. `["Copilot"]` for its cloud agent; every other rule still checks their commits. Not read under `forbid` |
+| `commit.allow_ai_session_links` | `true` | `--allow-ai-session-links` | `CCHK_ALLOW_AI_SESSION_LINKS` | Allow links to an AI tool's session, such as the `Claude-Session:` trailer (CC019). `false` rejects them under every `ai_attribution` policy, in pull request titles and descriptions too |
 | `commit.author_email_pattern` | `"^.+@.+$"` | `--author-email-pattern` | `CCHK_AUTHOR_EMAIL_PATTERN` | Regex the author email must match (CC102, with `--author-email`) |
 | `commit.author_name_pattern` | `""` | `--author-name-pattern` | `CCHK_AUTHOR_NAME_PATTERN` | Regex the author name must match (CC101, with `--author-name`) |
 | `branch.conventional_branch` | `true` | `--conventional-branch` | `CCHK_CONVENTIONAL_BRANCH` | Enforce `<type>/<description>` branch names (CC201) |

@@ -194,6 +194,32 @@ def _scan(message: str) -> Iterator[tuple[_Member, str]]:
         yield from _group_matches(group, trailers, message)
 
 
+@lru_cache(maxsize=1)
+def _session_links() -> tuple[tuple[re.Pattern[str], str], ...]:
+    """The session link of each tool that has one, compiled on first use."""
+    return tuple(
+        (re.compile(tool.session_link, re.IGNORECASE), tool.name)
+        for tool in ALL_KNOWN_TOOLS
+        if tool.session_link is not None
+    )
+
+
+def find_session_links(message: str) -> list[tuple[str, str]]:
+    """Every line of *message* that links to an AI session, as ``(tool, line)``.
+
+    The question here is whether the link is there, not whether it marks AI
+    help, so a sentence that quotes one counts too: it opens for the same
+    one person.
+    """
+    found = []
+    for line in message.splitlines():
+        line = line.strip()
+        tool = next((name for link, name in _session_links() if link.search(line)), "")
+        if tool:
+            found.append((tool, line))
+    return found
+
+
 def tool_named_in(text: str) -> str | None:
     """The known tool *text* names, or ``None`` when it names none."""
     for pattern, name in _named_tools():

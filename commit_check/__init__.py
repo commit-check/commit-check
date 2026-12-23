@@ -156,6 +156,7 @@ DEFAULT_BOOLEAN_RULES = {
     "allow_empty_commits": True,
     "allow_fixup_commits": True,
     "allow_wip_commits": True,
+    "allow_ai_session_links": True,
     "require_body": False,
     "require_signed_off_by": False,
 }
