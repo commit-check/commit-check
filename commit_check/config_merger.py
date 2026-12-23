@@ -94,6 +94,7 @@ def get_default_config() -> dict[str, Any]:
             "ai_disclosure_trailers": DEFAULT_AI_DISCLOSURE_TRAILERS.copy(),
             "ai_disclosure_pattern": DEFAULT_AI_DISCLOSURE_PATTERN,
             "allow_ai_authors": [],
+            "allow_ai_session_links": DEFAULT_BOOLEAN_RULES["allow_ai_session_links"],
             "author_email_pattern": "^.+@.+$",
             "author_name_pattern": "",
         },
@@ -241,6 +242,11 @@ class ConfigMerger:
         ),
         "CCHK_AI_DISCLOSURE_PATTERN": ("commit", "ai_disclosure_pattern", str),
         "CCHK_ALLOW_AI_AUTHORS": ("commit", "allow_ai_authors", parse_list),
+        "CCHK_ALLOW_AI_SESSION_LINKS": (
+            "commit",
+            "allow_ai_session_links",
+            parse_bool,
+        ),
         "CCHK_AUTHOR_EMAIL_PATTERN": ("commit", "author_email_pattern", str),
         "CCHK_AUTHOR_NAME_PATTERN": ("commit", "author_name_pattern", str),
         # Branch section
@@ -298,6 +304,7 @@ class ConfigMerger:
         "ai_disclosure_trailers": ("commit", "ai_disclosure_trailers"),
         "ai_disclosure_pattern": ("commit", "ai_disclosure_pattern"),
         "allow_ai_authors": ("commit", "allow_ai_authors"),
+        "allow_ai_session_links": ("commit", "allow_ai_session_links"),
         "author_email_pattern": ("commit", "author_email_pattern"),
         "author_name_pattern": ("commit", "author_name_pattern"),
         # Branch section

@@ -81,6 +81,8 @@ The `ai_attribution` key under `[commit]` sets what the project accepts from AI 
 
 Under `forbid`, `disclose` and `require`, a commit whose author is an AI tool fails (rule CC017). Commit with the user's git identity. Under `disclose` and `require`, the tools `allow_ai_authors` names may commit as themselves.
 
+With `allow_ai_session_links = false`, whatever the policy, leave out every link to your session, such as a `Claude-Session:` trailer (rule CC019).
+
 If the project forbids AI attribution but your tool adds a trailer on its own, remove the trailer from the message before committing; do not turn the check off.
 
 To check only the AI rules on text that is not a commit message, such as a pull request description:

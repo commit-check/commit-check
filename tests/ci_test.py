@@ -418,6 +418,33 @@ class TestGitLab:
         assert "CC013" in out
         assert "2 of 2 failed." in out
 
+    @pytest.mark.parametrize("truncated", ["false", "true"])
+    def test_session_links_alone_check_the_description(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capfd: pytest.CaptureFixture[str],
+        truncated: str,
+    ) -> None:
+        """allow_ai_session_links = false turns the description check on.
+
+        A link in the part GitLab passed is there, truncated or not.
+        """
+        work = gitlab_checkout(Upstream(tmp_path, GOOD), tmp_path, monkeypatch)
+        (work / "cchk.toml").write_text("[commit]\nallow_ai_session_links = false\n")
+        monkeypatch.setenv(
+            "CI_MERGE_REQUEST_DESCRIPTION",
+            "Adds the form.\n\nhttps://claude.ai/code/session_01ABC",
+        )
+        monkeypatch.setenv("CI_MERGE_REQUEST_DESCRIPTION_IS_TRUNCATED", truncated)
+
+        code = ci.main(["--message=false", "--branch=false"])
+
+        out = capfd.readouterr().out
+        assert code == 1
+        assert "CC019" in out
+        assert "session_01ABC" not in out
+
     def test_the_issue_reference_alone_checks_the_description(
         self,
         tmp_path: Path,

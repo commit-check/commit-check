@@ -3546,6 +3546,51 @@ class TestBodyMaxLineLength:
         assert "CC018" not in {c.get("rule_id") for c in data["checks"]}
 
 
+class TestAllowAiSessionLinks:
+    """``--allow-ai-session-links false`` reaches CC019 from the command line."""
+
+    MESSAGE = (
+        "feat: add a login form\n\n"
+        "Claude-Session: https://claude.ai/code/session_01ABC\n"
+    )
+    OFF = ("--allow-ai-session-links", "false")
+
+    @pytest.fixture(autouse=True)
+    def _author(self, monkeypatch):
+        monkeypatch.setenv("GIT_AUTHOR_NAME", "Jane Dev")
+        monkeypatch.setenv("GIT_AUTHOR_EMAIL", "jane@example.com")
+
+    @pytest.mark.parametrize(
+        "scope",
+        [
+            ("--message",),
+            ("--pr-title",),
+            ("--ai-attribution-only",),
+            # The setting is its own switch: leaving the AI attribution rules
+            # out of a description does not turn it off.
+            ("--pr-body", "--ai-attribution", "ignore"),
+        ],
+    )
+    def test_every_text_scope_runs_it(self, mocker, monkeypatch, capsys, scope):
+        mocker.patch("sys.stdin.isatty", return_value=False)
+        mocker.patch("sys.stdin.read", return_value=self.MESSAGE)
+        monkeypatch.setattr("sys.argv", [CMD, "--format", "json", *scope, *self.OFF])
+        assert main() == 1
+        data = json.loads(capsys.readouterr().out)
+        failed = [c["rule_id"] for c in data["checks"] if c["status"] == "fail"]
+        assert failed == ["CC019"]
+
+    def test_fix_discloses_before_it_drops_the_link(self, monkeypatch, tmp_path):
+        path = tmp_path / "COMMIT_EDITMSG"
+        path.write_text(self.MESSAGE, encoding="utf-8")
+        argv = [CMD, "--message", "--fix", "--ai-attribution", "disclose", *self.OFF]
+        monkeypatch.setattr("sys.argv", [*argv, str(path)])
+        assert main() == 0
+        assert path.read_text(encoding="utf-8").strip() == (
+            "feat: add a login form\n\nAssisted-by: Claude Code"
+        )
+
+
 class TestPrFiles:
     """--pr-files counts the files a pull request changes (CC504)."""
 

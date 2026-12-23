@@ -9,6 +9,7 @@ from commit_check.ai_signatures import (
     ALL_PATTERNS,
     detect_ai_author,
     detect_ai_signatures,
+    find_session_links,
     find_trailers,
     groups,
     has_ai_signature,
@@ -1068,3 +1069,70 @@ class TestLinearMatching:
 def test_a_none_disclosure_is_no_ai_signature(trailer):
     """It says no tool helped, so it must not label or reject the commit."""
     assert detect_ai_signatures(f"fix: typo\n\n{trailer}") == []
+
+
+class TestFindSessionLinks:
+    """The links ``allow_ai_session_links = false`` keeps out (CC019)."""
+
+    @pytest.mark.parametrize(
+        ("tool", "line"),
+        [
+            ("Claude Code", "Claude-Session: https://claude.ai/code/session_01ABC"),
+            ("Claude Code", "claude-session : 01ABC"),
+            ("Claude Code", "https://claude.ai/code/session_01ABC"),
+            ("Claude Code", "[Session](https://claude.ai/code/session_01ABC)"),
+            ("Claude Code", "See https://claude.ai/code/session_01ABC for why."),
+            ("GitHub Copilot", "Agent-Logs-Url: https://github.com/o/r/sessions/1"),
+            (
+                "OpenAI Codex",
+                "Codex Cloud task: https://chatgpt.com/codex/tasks/task_e_1",
+            ),
+            ("Cursor", "https://cursor.com/agents/bc-0a1b"),
+            (
+                "Devin",
+                "Link to Devin run: https://app.devin.ai/sessions/" + "0a1b2c3d" * 4,
+            ),
+            ("Amp", "Amp-Thread-ID: https://ampcode.com/threads/T-1"),
+            ("Jules", "https://jules.google.com/task/123"),
+            ("Claude Code", "- Claude-Session: 01ABC"),
+            ("GitHub Copilot", "* Agent-Logs-Url: https://github.com/o/r/sessions/1"),
+            (
+                "GitHub Copilot",
+                "Agent-Logs-Url: https://github.com/o/r/sessions/1 (agent logs)",
+            ),
+            ("Amp", "- Amp-Thread-ID: https://ampcode.com/threads/T-1"),
+            ("Amp", "* https://ampcode.com/threads/T-01a2"),
+            (
+                "Claude Code",
+                "[project thread](https://claude.ai/code/project/chan_01A?thread=c)",
+            ),
+            (
+                "OpenAI Codex",
+                "[Codex Task](https://chatgpt.com/codex/cloud/tasks/task_e_1)",
+            ),
+            (
+                "Devin",
+                "https://app.devin.ai/desktop/session/" + "0a1b2c3d" * 4,
+            ),
+        ],
+    )
+    def test_a_link_is_found_with_its_tool(self, tool, line):
+        assert find_session_links(f"fix: x\n\n  {line}  \n") == [(tool, line)]
+
+    @pytest.mark.parametrize(
+        "line",
+        [
+            "Assisted-by: Claude Code:claude-opus-5-5",
+            "Co-authored-by: Claude <noreply@anthropic.com>",
+            "Generated with [Claude Code](https://claude.com/claude-code)",
+            "Drop the Claude-Session: trailer from our template",
+            "Claude-Session:",
+            "Claude-Session: string",
+            "Claude-Session: header is now parsed",
+            "- Agent-Logs-Url: string",
+            "https://claude.ai/code",
+            "https://ampcode.com/manual",
+        ],
+    )
+    def test_other_ai_marks_are_not_links(self, line):
+        assert find_session_links(f"fix: x\n\n{line}") == []

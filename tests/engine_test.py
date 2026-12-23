@@ -46,7 +46,7 @@ from commit_check.engine import (
     visible_text,
 )
 from commit_check.rule_builder import RuleBuilder, ValidationRule
-from commit_check.rules_catalog import RULES_BY_CHECK
+from commit_check.rules_catalog import MESSAGE_CHECKS, RULES_BY_CHECK
 
 # String constants used across tests (defined once to avoid duplication)
 GIT_CONFIG_VALUE = "commit_check.engine.get_git_config_value"
@@ -4399,6 +4399,95 @@ class TestAiAuthorValidator:
         ):
             result, _validator, _ = self._run(self.JULES, context=context)
         assert result == ValidationResult.SKIP
+
+
+class TestAiSessionLinks:
+    """``allow_ai_session_links = false``: no link to an AI session (CC019)."""
+
+    LINK = "Claude-Session: https://claude.ai/code/session_01ABC"
+    MESSAGE = f"fix: x\n\nBody.\n\nAssisted-by: Claude Code\n{LINK}"
+    CLEAN = "fix: x\n\nBody.\n\nAssisted-by: Claude Code"
+
+    def _outcomes(self, message, author="Dev Person", context=None, **commit):
+        config = get_default_config()
+        config["commit"].update(commit)
+        engine = ValidationEngine(RuleBuilder(config).build_all_rules())
+        engine.rules = [r for r in engine.rules if r.check in MESSAGE_CHECKS]
+        identity = {"GIT_AUTHOR_NAME": author, "GIT_AUTHOR_EMAIL": "dev@example.com"}
+        with patch.dict(os.environ, identity):
+            outcomes = engine.validate_all_detailed(
+                ValidationContext(stdin_text=message, config=config, **(context or {}))
+            )
+        return {o.rule_id: o for o in outcomes}
+
+    def test_allowed_by_default(self):
+        assert "CC019" not in self._outcomes(self.MESSAGE)
+
+    @pytest.mark.parametrize("policy", ["ignore", "disclose", "require"])
+    def test_a_disclosure_does_not_excuse_the_link(self, policy):
+        outcomes = self._outcomes(
+            self.MESSAGE, allow_ai_session_links=False, ai_attribution=policy
+        )
+        assert [i for i, o in outcomes.items() if o.status == "fail"] == ["CC019"]
+        failure = outcomes["CC019"]
+        assert failure.fix == self.CLEAN
+        assert failure.suggest == "Remove the AI session link and re-commit"
+
+    def test_the_report_does_not_repeat_the_link(self):
+        failure = self._outcomes(self.MESSAGE, allow_ai_session_links=False)["CC019"]
+        assert failure.value == "Claude Code"
+        assert "session_01ABC" not in f"{failure.error}{failure.suggest}{failure.fix}"
+
+    @pytest.mark.parametrize("message", [CLEAN, ""])
+    def test_a_message_without_a_link_passes(self, message):
+        outcome = self._outcomes(message, allow_ai_session_links=False)["CC019"]
+        assert outcome.status == "pass"
+
+    @pytest.mark.parametrize(
+        "message",
+        [
+            "fix: x\n\nSee https://claude.ai/code/session_01ABC for why.",
+            "fix: x\n\nRead the steps at https://claude.ai/code/session_01ABC",
+            "fix: x\n\nThis reverts the login change: https://claude.ai/code/session_01ABC",
+            "fix: x\n\n[Codex\nTask](https://chatgpt.com/codex/cloud/tasks/task_e_1)",
+            "https://claude.ai/code/session_01ABC\n\nBody.",
+            f"fix: x\n\n{LINK}\nAs https://claude.ai/code/session_01ABC says.",
+        ],
+    )
+    def test_a_sentence_or_subject_is_left_to_the_author(self, message):
+        failure = self._outcomes(message, allow_ai_session_links=False)["CC019"]
+        assert (failure.status, failure.fix) == ("fail", "")
+
+    @pytest.mark.parametrize("bullet", ["", "- "])
+    def test_the_fix_keeps_a_sentence_that_quotes_the_trailer(self, bullet):
+        prose = "fix: x\n\nKeep Claude-Session: 01ABC in the example."
+        failure = self._outcomes(
+            f"{prose}\n\n{bullet}Claude-Session: 01ABC\n", allow_ai_session_links=False
+        )["CC019"]
+        assert failure.fix == prose
+
+    def test_a_description_is_not_told_to_recommit(self):
+        failure = self._outcomes(
+            self.MESSAGE, allow_ai_session_links=False, context={"not_a_commit": True}
+        )["CC019"]
+        assert failure.suggest == "Remove the AI session link"
+
+    def test_an_ignored_author_is_skipped(self):
+        outcome = self._outcomes(
+            self.MESSAGE,
+            author="ci-bot",
+            allow_ai_session_links=False,
+            ignore_authors=["ci-bot"],
+        )["CC019"]
+        assert outcome.status == "skip"
+
+    def test_an_ignored_co_author_does_not_turn_it_off(self):
+        outcome = self._outcomes(
+            f"{self.MESSAGE}\nCo-authored-by: ci-bot <ci@example.com>",
+            allow_ai_session_links=False,
+            ignore_authors=["ci-bot"],
+        )["CC019"]
+        assert outcome.status == "fail"
 
 
 class TestAllowedAiAuthors:
