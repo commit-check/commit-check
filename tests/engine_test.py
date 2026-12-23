@@ -4455,6 +4455,14 @@ class TestAiSessionLinks:
         failure = self._outcomes(message, allow_ai_session_links=False)["CC019"]
         assert (failure.status, failure.fix) == ("fail", "")
 
+    @pytest.mark.parametrize("bullet", ["", "- "])
+    def test_the_fix_keeps_a_sentence_that_quotes_the_trailer(self, bullet):
+        prose = "fix: x\n\nKeep Claude-Session: 01ABC in the example."
+        failure = self._outcomes(
+            f"{prose}\n\n{bullet}Claude-Session: 01ABC\n", allow_ai_session_links=False
+        )["CC019"]
+        assert failure.fix == prose
+
     def test_a_description_is_not_told_to_recommit(self):
         failure = self._outcomes(
             self.MESSAGE, allow_ai_session_links=False, context={"not_a_commit": True}

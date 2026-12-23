@@ -212,12 +212,21 @@ def _body_marker(pattern: str, description: str = "") -> AiSignaturePattern:
 #  Known tool signatures
 # ---------------------------------------------------------------------------
 
+#: Where a session trailer starts: a description may list it as a bullet.
+_TRAILER_START = r"^(?:[-*+][ \t]+)?"
+#: What it holds: one word with a digit, as every link and ID has. "string" in
+#: a list of keys, or a sentence after the colon, is text about the trailer.
+_TRAILER_VALUE = r"[ \t]*:[ \t]*(?=\S*\d)\S+$"
+
 # --- Anthropic Claude Code / Claude CLI ---
 _CLAUDE_SESSION_URL = r"https://claude\.ai/code/session_[A-Za-z0-9]+"
 CLAUDE_CODE = KnownAiTool(
     name="Claude Code",
     names=r"\bclaude\b|anthropic",
-    session_link=rf"^Claude-Session[ \t]*:[ \t]*\S|{_CLAUDE_SESSION_URL}",
+    # A thread of a Claude project is a session too:
+    # ``[project thread](https://claude.ai/code/project/chan_...?thread=...)``.
+    session_link=rf"{_TRAILER_START}Claude-Session{_TRAILER_VALUE}"
+    rf"|{_CLAUDE_SESSION_URL}|https://claude\.ai/code/project/\w+",
     patterns=[
         # Standard Co-authored-by trailer added by Claude Code.
         # When an email is present, anchor to known AI noreply addresses
@@ -272,7 +281,7 @@ CLAUDE_CODE = KnownAiTool(
 COPILOT = KnownAiTool(
     name="GitHub Copilot",
     names=r"copilot(?:-swe-agent)?",
-    session_link=r"^Agent-Logs-Url[ \t]*:[ \t]*\S",
+    session_link=rf"{_TRAILER_START}Agent-Logs-Url{_TRAILER_VALUE}",
     patterns=[
         *_identity(
             r"Copilot(?:[ \t]*<\d+\+Copilot@users\.noreply\.github\.com>)?",
@@ -293,7 +302,7 @@ _CODEX_TASK_URL = r"https://chatgpt\.com/codex/tasks/task_\w+"
 CODEX = KnownAiTool(
     name="OpenAI Codex",
     names=r"codex",
-    session_link=_CODEX_TASK_URL,
+    session_link=r"https://chatgpt\.com/codex/(?:cloud/)?tasks/task_\w+",
     patterns=[
         *_identity(r"Codex[ \t]*(?:<[^>\n]*>)?", "Codex"),
         # Codex in the cloud commits through its GitHub App.
@@ -348,7 +357,8 @@ _DEVIN_SESSION_URL = r"https://app\.devin\.ai/sessions/[0-9a-f]{32}"
 DEVIN = KnownAiTool(
     name="Devin",
     names=r"devin(?:-ai-integration)?",
-    session_link=_DEVIN_SESSION_URL,
+    session_link=rf"{_DEVIN_SESSION_URL}"
+    r"|https://app\.devin\.ai/desktop/session/[0-9a-f]{32}",
     patterns=[
         *_identity(r"Devin AI[ \t]*(?:<[^>\n]*>)?", "Devin AI"),
         *_identity(
@@ -406,7 +416,8 @@ TABBY = KnownAiTool(
 AMP = KnownAiTool(
     name="Amp",
     names=r"amp|ampcode",
-    session_link=r"^Amp-Thread-ID[ \t]*:[ \t]*\S",
+    session_link=rf"{_TRAILER_START}Amp-Thread-ID{_TRAILER_VALUE}"
+    r"|https://ampcode\.com/threads/T-\w+",
     patterns=[
         # "Amp" is a short word, so when an address is present it must be
         # Amp's own.

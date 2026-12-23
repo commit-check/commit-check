@@ -1094,6 +1094,22 @@ class TestFindSessionLinks:
             ),
             ("Amp", "Amp-Thread-ID: https://ampcode.com/threads/T-1"),
             ("Jules", "https://jules.google.com/task/123"),
+            ("Claude Code", "- Claude-Session: 01ABC"),
+            ("GitHub Copilot", "* Agent-Logs-Url: https://github.com/o/r/sessions/1"),
+            ("Amp", "- Amp-Thread-ID: https://ampcode.com/threads/T-1"),
+            ("Amp", "* https://ampcode.com/threads/T-01a2"),
+            (
+                "Claude Code",
+                "[project thread](https://claude.ai/code/project/chan_01A?thread=c)",
+            ),
+            (
+                "OpenAI Codex",
+                "[Codex Task](https://chatgpt.com/codex/cloud/tasks/task_e_1)",
+            ),
+            (
+                "Devin",
+                "https://app.devin.ai/desktop/session/" + "0a1b2c3d" * 4,
+            ),
         ],
     )
     def test_a_link_is_found_with_its_tool(self, tool, line):
@@ -1107,7 +1123,11 @@ class TestFindSessionLinks:
             "Generated with [Claude Code](https://claude.com/claude-code)",
             "Drop the Claude-Session: trailer from our template",
             "Claude-Session:",
+            "Claude-Session: string",
+            "Claude-Session: header is now parsed",
+            "- Agent-Logs-Url: string",
             "https://claude.ai/code",
+            "https://ampcode.com/manual",
         ],
     )
     def test_other_ai_marks_are_not_links(self, line):

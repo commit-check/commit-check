@@ -2215,8 +2215,8 @@ class AiAttributionValidator(BaseValidator):
 
 
 #: A line that holds a link and at most a label for it: a trailer, a bare URL,
-#: "Link to Devin run: https://...".
-_BARE_LINK = re.compile(r"(?:[A-Za-z][\w -]*:[ \t]*)?\S+")
+#: "Link to Devin run: https://...", each also as a list item.
+_BARE_LINK = re.compile(r"(?:[-*+][ \t]+)?(?:[A-Za-z][\w -]*:[ \t]*)?\S+")
 
 
 class AiSessionLinkValidator(BaseValidator):
@@ -2260,7 +2260,9 @@ class AiSessionLinkValidator(BaseValidator):
         subject = message.split("\n", 1)[0].strip()
         if any(line == subject or not _BARE_LINK.fullmatch(line) for line in lines):
             return None
-        return strip_lines_containing(message, lines)
+        # Whole lines only: a sentence that quotes the trailer stays.
+        kept = [line for line in message.splitlines() if line.strip() not in lines]
+        return re.sub(r"\n{3,}", "\n\n", "\n".join(kept)).strip() or None
 
 
 def _author_identity(context: ValidationContext) -> tuple[str, str]:
