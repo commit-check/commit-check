@@ -2214,9 +2214,14 @@ class AiAttributionValidator(BaseValidator):
         return ValidationResult.FAIL
 
 
-#: A line that holds a link and at most a label for it: a trailer, a bare URL,
-#: "Link to Devin run: https://...", each also as a list item.
-_BARE_LINK = re.compile(r"(?:[-*+][ \t]+)?(?:[A-Za-z][\w -]*:(?!//)[ \t]*)?\S+")
+#: A line that holds a link and at most a short label for it: a trailer, a bare
+#: URL, "Link to Devin run: https://...", each also as a list item. The end of a
+#: wrapped link, "Task](https://...)", is not one: its text starts a line above.
+_BARE_LINK = re.compile(
+    r"(?:[-*+][ \t]+)?"
+    r"(?:[A-Za-z][\w-]*(?: [\w-]+){0,3}[ \t]*:(?!//)[ \t]*)?"
+    r"(?:(?:\[[^\]\s]*\]\(|<)?https?://\S+|[\w.-]+)"
+)
 
 
 class AiSessionLinkValidator(BaseValidator):

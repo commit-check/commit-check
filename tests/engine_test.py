@@ -4448,6 +4448,8 @@ class TestAiSessionLinks:
         [
             "fix: x\n\nSee https://claude.ai/code/session_01ABC for why.",
             "fix: x\n\nRead the steps at https://claude.ai/code/session_01ABC",
+            "fix: x\n\nThis reverts the login change: https://claude.ai/code/session_01ABC",
+            "fix: x\n\n[Codex\nTask](https://chatgpt.com/codex/cloud/tasks/task_e_1)",
             "https://claude.ai/code/session_01ABC\n\nBody.",
             f"fix: x\n\n{LINK}\nAs https://claude.ai/code/session_01ABC says.",
         ],
