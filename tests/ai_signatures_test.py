@@ -1096,6 +1096,10 @@ class TestFindSessionLinks:
             ("Jules", "https://jules.google.com/task/123"),
             ("Claude Code", "- Claude-Session: 01ABC"),
             ("GitHub Copilot", "* Agent-Logs-Url: https://github.com/o/r/sessions/1"),
+            (
+                "GitHub Copilot",
+                "Agent-Logs-Url: https://github.com/o/r/sessions/1 (agent logs)",
+            ),
             ("Amp", "- Amp-Thread-ID: https://ampcode.com/threads/T-1"),
             ("Amp", "* https://ampcode.com/threads/T-01a2"),
             (

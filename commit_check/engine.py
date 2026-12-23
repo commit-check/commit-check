@@ -2216,7 +2216,7 @@ class AiAttributionValidator(BaseValidator):
 
 #: A line that holds a link and at most a label for it: a trailer, a bare URL,
 #: "Link to Devin run: https://...", each also as a list item.
-_BARE_LINK = re.compile(r"(?:[-*+][ \t]+)?(?:[A-Za-z][\w -]*:[ \t]*)?\S+")
+_BARE_LINK = re.compile(r"(?:[-*+][ \t]+)?(?:[A-Za-z][\w -]*:(?!//)[ \t]*)?\S+")
 
 
 class AiSessionLinkValidator(BaseValidator):

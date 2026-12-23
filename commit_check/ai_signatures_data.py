@@ -214,9 +214,9 @@ def _body_marker(pattern: str, description: str = "") -> AiSignaturePattern:
 
 #: Where a session trailer starts: a description may list it as a bullet.
 _TRAILER_START = r"^(?:[-*+][ \t]+)?"
-#: What it holds: one word with a digit, as every link and ID has. "string" in
+#: What it holds: a link, or an ID, which is one word with a digit. "string" in
 #: a list of keys, or a sentence after the colon, is text about the trailer.
-_TRAILER_VALUE = r"[ \t]*:[ \t]*(?=\S*\d)\S+$"
+_TRAILER_VALUE = r"[ \t]*:[ \t]*(?:https?://\S|(?=\S*\d)\S+$)"
 
 # --- Anthropic Claude Code / Claude CLI ---
 _CLAUDE_SESSION_URL = r"https://claude\.ai/code/session_[A-Za-z0-9]+"

@@ -4447,6 +4447,7 @@ class TestAiSessionLinks:
         "message",
         [
             "fix: x\n\nSee https://claude.ai/code/session_01ABC for why.",
+            "fix: x\n\nRead the steps at https://claude.ai/code/session_01ABC",
             "https://claude.ai/code/session_01ABC\n\nBody.",
             f"fix: x\n\n{LINK}\nAs https://claude.ai/code/session_01ABC says.",
         ],
