@@ -189,7 +189,7 @@ class TestValidateAuthor:
     @pytest.mark.benchmark
     def test_valid_name_and_email_pass(self):
         """Valid name and email both pass."""
-        result = validate_author(name="Ada Lovelace", email="ada@example.com")
+        result = validate_author(name="Ada Lovelace", email="ada@company.com")
         assert result["status"] == "pass"
 
     @pytest.mark.benchmark
@@ -203,7 +203,7 @@ class TestValidateAuthor:
     @pytest.mark.benchmark
     def test_valid_email_passes(self):
         """Valid email passes."""
-        result = validate_author(email="dev@example.org")
+        result = validate_author(email="dev@company.com")
         assert result["status"] == "pass"
 
     @pytest.mark.benchmark
@@ -216,7 +216,7 @@ class TestValidateAuthor:
     @pytest.mark.benchmark
     def test_both_name_and_email_validated(self):
         """When both name and email are passed, both checks appear in output."""
-        result = validate_author(name="Jane Doe", email="jane@example.com")
+        result = validate_author(name="Jane Doe", email="jane@company.com")
         check_names = {c["check"] for c in result["checks"]}
         assert "author_name" in check_names
         assert "author_email" in check_names
@@ -231,7 +231,7 @@ class TestValidateAuthor:
 
     def test_no_arguments_checks_the_configured_identity(self):
         """With neither value given, both are read from git config."""
-        identity = {"user.name": "Ada Lovelace", "user.email": "ada@example.com"}
+        identity = {"user.name": "Ada Lovelace", "user.email": "ada@company.com"}
         with (
             patch("commit_check.engine.get_git_config_value", side_effect=identity.get),
             patch("commit_check.engine.has_commits", return_value=True),
@@ -240,7 +240,7 @@ class TestValidateAuthor:
 
         assert {c["check"]: c["value"] for c in result["checks"]} == {
             "author_name": "Ada Lovelace",
-            "author_email": "ada@example.com",
+            "author_email": "ada@company.com",
         }
         assert result["status"] == "pass"
 
@@ -309,7 +309,7 @@ class TestValidateAll:
         result = validate_all(
             message="feat: add feature",
             author_name="Valid Name",
-            author_email="valid@example.com",
+            author_email="valid@company.com",
         )
         check_names = {c["check"] for c in result["checks"]}
         assert "author_name" in check_names

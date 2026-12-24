@@ -293,7 +293,7 @@ def validate_author(
     Example::
 
         >>> from commit_check.api import validate_author
-        >>> validate_author(name="Ada Lovelace", email="ada@example.com")["status"]
+        >>> validate_author(name="Ada Lovelace", email="ada@company.com")["status"]
         'pass'
     """
     cfg = _merge_config(config)

@@ -50,7 +50,7 @@ def clean_env(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def git(*args: str, cwd: Path) -> str:
     result = subprocess.run(
-        ["git", "-c", "user.name=Dev One", "-c", "user.email=dev@example.com", *args],
+        ["git", "-c", "user.name=Dev One", "-c", "user.email=dev@company.com", *args],
         cwd=cwd,
         capture_output=True,
         text=True,
@@ -1147,7 +1147,7 @@ class TestOutsideARequest:
             '[commit]\nauthor_email_pattern = "^.+@company\\\\.example$"\n'
         )
         # The identity the runner would commit with meets the rule. The
-        # commit's own author, dev@example.com, does not.
+        # commit's own author, dev@company.com, does not.
         monkeypatch.setenv("GIT_AUTHOR_EMAIL", "ci@company.example")
         monkeypatch.chdir(upstream.path)
 

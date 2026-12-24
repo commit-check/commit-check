@@ -185,7 +185,7 @@ class TestMain:
         mocker.patch(
             "subprocess.run",
             return_value=type(
-                "MockResult", (), {"stdout": "john.doe@example.com", "returncode": 0}
+                "MockResult", (), {"stdout": "john.doe@company.com", "returncode": 0}
             )(),
         )
 
@@ -482,7 +482,7 @@ class TestRevOption:
         monkeypatch.chdir(tmp_path)
         git = ["git", "-C", str(tmp_path)]
         subprocess.run(git + ["config", "user.name", "Good Author"], check=True)
-        subprocess.run(git + ["config", "user.email", "good@example.com"], check=True)
+        subprocess.run(git + ["config", "user.email", "good@company.com"], check=True)
         subprocess.run(
             git
             + [
@@ -573,7 +573,7 @@ class TestRevRange:
         subprocess.run(["git", "init", "-q", "-b", "main", str(tmp_path)], check=True)
         monkeypatch.chdir(tmp_path)
         self._git("config", "user.name", "Good Author")
-        self._git("config", "user.email", "good@example.com")
+        self._git("config", "user.email", "good@company.com")
         self._commit("not checked: on main already")
         self._git("switch", "-q", "-c", "feature/parser")
         return [
@@ -936,7 +936,7 @@ class TestPipedMessageWithOtherChecks:
             git + ["init", "-q", "-b", "feature/streaming-support"], check=True
         )
         subprocess.run(git + ["config", "user.name", "Good Author"], check=True)
-        subprocess.run(git + ["config", "user.email", "good@example.com"], check=True)
+        subprocess.run(git + ["config", "user.email", "good@company.com"], check=True)
         subprocess.run(
             git + ["commit", "-q", "--allow-empty", "-m", "chore: x"], check=True
         )
@@ -957,7 +957,7 @@ class TestPipedMessageWithOtherChecks:
         [
             ("--branch", "branch", "feature/streaming-support"),
             ("--author-name", "author_name", "Good Author"),
-            ("--author-email", "author_email", "good@example.com"),
+            ("--author-email", "author_email", "good@company.com"),
             ("--tag", "tag", "v1.0.0"),
         ],
     )
@@ -997,7 +997,7 @@ class TestPipedMessageWithOtherChecks:
             ("--message", "message", "feat: add streaming support"),
             ("--branch", "branch", "feature/from-stdin"),
             ("--author-name", "author_name", "Piped Author"),
-            ("--author-email", "author_email", "piped@example.com"),
+            ("--author-email", "author_email", "piped@company.com"),
             ("--tag", "tag", "v9.9.9"),
         ],
     )
@@ -2469,7 +2469,7 @@ class TestDynamicWordingInJson:
         )
         git("init", "-q")
         git("config", "user.name", "T")
-        git("config", "user.email", "t@example.com")
+        git("config", "user.email", "t@company.com")
         (tmp_path / "cchk.toml").write_text('[files]\nmax_size = "1KB"\n')
         git("add", "cchk.toml")
         git("commit", "-qm", "feat: config")
@@ -2520,7 +2520,7 @@ class TestPushChecksUnderPreCommit:
 
         git("init", "-q")
         git("config", "user.name", "T")
-        git("config", "user.email", "t@example.com")
+        git("config", "user.email", "t@company.com")
         git("commit", "-q", "--allow-empty", "-m", "feat: base")
         git("checkout", "-q", "-b", "feature/topic")
         base = git("rev-parse", "HEAD")
