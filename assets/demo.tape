@@ -1,6 +1,7 @@
 # demo.tape — regenerate from the repository root with:
 #
 #   vhs assets/demo.tape && python assets/demo_frame.py demo-raw.gif assets/demo.gif
+#   rm demo-raw.gif
 #
 # Needs vhs (https://github.com/charmbracelet/vhs), zsh, the JetBrains Mono
 # font, Pillow, and commit-check on PATH (`pip install -e .` records the output
@@ -49,8 +50,9 @@ Enter
 Type `printf '[commit]\nallow_commit_types = ["feat", "fix"]\nai_attribution = "disclose"\nai_disclosure_trailers = ["Assisted-by"]\n' > cchk.toml && touch login.html`
 Enter
 # Commit Check called straight from the commit-msg hook: check the message and
-# the branch, and correct what has a mechanical fix. (pre-commit runs the same
-# checks and prints its own Passed/Failed line above them.)
+# the branch, and correct what has a mechanical fix. pre-commit runs the same
+# checks, but prints its own Passed/Failed line above them and hides the "fixed
+# the commit message" line of a hook that passes.
 Type `printf '#!/bin/sh\nexec commit-check --fix --message "$1" --branch\n' > .git/hooks/commit-msg && chmod +x .git/hooks/commit-msg`
 Enter
 # The initial commit is made before the hook can see it.
