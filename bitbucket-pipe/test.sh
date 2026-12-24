@@ -14,7 +14,7 @@ git_quiet() { git -c init.defaultBranch=main -c advice.detachedHead=false "$@" >
 
 commit() {  # commit <repo> <message>
   local repo=$1 message=$2
-  git -C "$repo" -c user.name="Ada Lovelace" -c user.email=ada@example.com \
+  git -C "$repo" -c user.name="Ada Lovelace" -c user.email=ada@company.com \
     commit --quiet --allow-empty -m "$message"
 }
 
