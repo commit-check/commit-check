@@ -30,6 +30,8 @@ your AI agent.
 
 ![commit-check demo](https://github.com/commit-check/commit-check/raw/main/assets/demo.gif)
 
+<sub>Commit Check as the `commit-msg` hook, run with `--fix`. The `cchk.toml` behind it allows the types `feat` and `fix`, and asks for AI help to be disclosed with `Assisted-by` (`ai_attribution = "disclose"`).</sub>
+
 - **Zero config.** Conventional Commits and Conventional Branch out of the box.
 - **Fixes, not just errors.** Every failure names its rule and suggests the fix; when every slip in a message is mechanical, `--fix` rewrites it for you.
 - **AI-aware.** Forbid AI credit, or require an `Assisted-by:` disclosure, and give AI-assisted pull requests a smaller size cap.
