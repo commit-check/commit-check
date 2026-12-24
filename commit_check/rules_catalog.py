@@ -24,6 +24,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from commit_check import DEFAULT_AUTHOR_EMAIL_PATTERN
+
 #: Base URL of the rules reference documentation.
 RULES_DOCS_URL = "https://commit-check.com/rules/"
 
@@ -175,9 +177,9 @@ COMMIT_RULES = [
     RuleCatalogEntry(
         rule_id="CC102",
         check="author_email",
-        regex=r"^.+@.+$",
+        regex=DEFAULT_AUTHOR_EMAIL_PATTERN,
         error="The committer's email seems invalid",
-        suggest="git config user.email yourname@example.com",
+        suggest="Set your own address with git config user.email",
     ),
     RuleCatalogEntry(
         # Internal bookkeeping entry - never produces a diagnostic.

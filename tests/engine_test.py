@@ -1050,6 +1050,57 @@ class TestAuthorPatternConfig:
         assert self._validate(rule, "bob@company.com") == ValidationResult.PASS
         assert self._validate(rule, "bob@gmail.com") == ValidationResult.FAIL
 
+    @pytest.mark.parametrize("config", [{}, {"author_email_pattern": ""}])
+    @pytest.mark.parametrize(
+        "email",
+        [
+            "you@example.com",
+            "you@example.net",
+            "you@example.org",
+            "codex@example.com",
+            "You@Example.COM",
+            "ci@mail.example.com",
+            "bot@acme.example",
+            "root@localhost",
+            "agent@sandbox.localhost",
+            "agent@agents.invalid",
+            "e2e@app.test",
+            "no-at-sign",
+        ],
+    )
+    def test_default_email_pattern_rejects_placeholders(self, config, email):
+        """No mailbox can exist at a reserved domain, so nobody owns the commit."""
+        rule = self._author_rule(config, "author_email")
+        assert self._validate(rule, email) == ValidationResult.FAIL
+
+    @pytest.mark.parametrize(
+        "email",
+        [
+            "jane@company.com",
+            "3353385+jane@users.noreply.github.com",
+            # A reserved name that is only part of the domain or the mailbox.
+            "jane@myexample.com",
+            "jane@example.company.com",
+            "jane@test.company.com",
+            "jane@latest",
+            "you.example.com@company.com",
+            "localhost@company.com",
+            # What git makes up from the name of a person's own machine.
+            "jane@MacBook-Pro.local",
+            "jane@workstation",
+            "jane@localhost.localdomain",
+        ],
+    )
+    def test_default_email_pattern_accepts_the_rest(self, email):
+        """An address a person's own machine or account can carry passes."""
+        rule = self._author_rule({}, "author_email")
+        assert self._validate(rule, email) == ValidationResult.PASS
+
+    def test_custom_email_pattern_can_accept_a_reserved_domain(self):
+        """A project whose network does use such a name sets its own pattern."""
+        rule = self._author_rule({"author_email_pattern": r"^.+@.+$"}, "author_email")
+        assert self._validate(rule, "jane@build.test") == ValidationResult.PASS
+
     @pytest.mark.benchmark
     def test_default_name_pattern_uses_builtin_regex(self):
         """With no custom pattern, the built-in catalog regex still applies.

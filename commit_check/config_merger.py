@@ -12,6 +12,7 @@ from commit_check import (
     DEFAULT_AI_ATTRIBUTION,
     DEFAULT_AI_DISCLOSURE_PATTERN,
     DEFAULT_AI_DISCLOSURE_TRAILERS,
+    DEFAULT_AUTHOR_EMAIL_PATTERN,
     DEFAULT_BOOLEAN_RULES,
     DEFAULT_BRANCH_NAMES,
     DEFAULT_BRANCH_TYPES,
@@ -95,7 +96,7 @@ def get_default_config() -> dict[str, Any]:
             "ai_disclosure_pattern": DEFAULT_AI_DISCLOSURE_PATTERN,
             "allow_ai_authors": [],
             "allow_ai_session_links": DEFAULT_BOOLEAN_RULES["allow_ai_session_links"],
-            "author_email_pattern": "^.+@.+$",
+            "author_email_pattern": DEFAULT_AUTHOR_EMAIL_PATTERN,
             "author_name_pattern": "",
         },
         "branch": {

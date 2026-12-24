@@ -169,7 +169,7 @@ class TestIntegration:
         monkeypatch: pytest.MonkeyPatch,
     ):
         """--author-email passes when user.email is set."""
-        _git("config", "user.email", "alice@example.com", cwd=repo)
+        _git("config", "user.email", "alice@company.com", cwd=repo)
         monkeypatch.setattr(sys, "argv", ["commit-check", "--author-email"])
         assert main() == 0
 
@@ -204,7 +204,7 @@ class TestIntegration:
         """message + branch + author all pass on a well-configured repo."""
         _git("checkout", "-b", "feature/add-streaming", cwd=repo)
         _git("config", "user.name", "Alice Smith", cwd=repo)
-        _git("config", "user.email", "alice@example.com", cwd=repo)
+        _git("config", "user.email", "alice@company.com", cwd=repo)
         _git("commit", "--allow-empty", "-m", "feat: add streaming support", cwd=repo)
         monkeypatch.setattr(
             sys,

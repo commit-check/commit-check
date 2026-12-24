@@ -113,6 +113,15 @@ DEFAULT_TAG_REGEX = (
     r"(?:\+[0-9a-zA-Z-]+(?:\.[0-9a-zA-Z-]+)*)?$"
 )
 
+# Author email default: something on each side of an ``@``, at a domain that
+# can exist. RFC 2606 and RFC 6761 reserve these names, so an address there
+# is a placeholder a tool or a copied command left behind
+# (codex@example.com, root@localhost), never a person's mailbox. The address
+# git makes up from a machine's name (jane@MacBook.local) is still accepted.
+DEFAULT_AUTHOR_EMAIL_PATTERN = (
+    r"(?i)^(?!.*[@.](?:example(?:\.(?:com|net|org))?|invalid|localhost|test)$).+@.+$"
+)
+
 # The subjects merge tools write themselves, which no subject rule judges and
 # CC006 alone decides on. git's fmt-merge-msg writes "Merge branch 'x'" (and
 # "branches", "remote-tracking branch", "tag", "commit", each possibly
