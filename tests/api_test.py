@@ -309,7 +309,7 @@ class TestValidateAll:
         result = validate_all(
             message="feat: add feature",
             author_name="Valid Name",
-            author_email="valid@example.com",
+            author_email="valid@company.com",
         )
         check_names = {c["check"] for c in result["checks"]}
         assert "author_name" in check_names
