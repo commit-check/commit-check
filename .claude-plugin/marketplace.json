@@ -1,0 +1,15 @@
+{
+  "name": "commit-check",
+  "owner": {
+    "name": "Commit Check",
+    "url": "https://github.com/commit-check"
+  },
+  "description": "Commit Check for AI coding agents",
+  "plugins": [
+    {
+      "name": "commit-check",
+      "source": "./",
+      "description": "Tells your agent the repository's commit policy and checks the commits it makes: messages, branch names and AI attribution."
+    }
+  ]
+}
