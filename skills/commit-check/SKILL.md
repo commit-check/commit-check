@@ -58,7 +58,7 @@ commit-check --message --compact "$draft"
 
 Commit with `git commit -F "$draft"` once it passes.
 
-To get the suggested fix in a form you can parse, add `--format json`. Each failed check has `error`, `suggest` and, when there is a mechanical fix, `fix` with the corrected text. Rule details are at `docs_url`.
+To get the suggested fix in a form you can parse, add `--format json`. Each failed check has `error`, `suggest` and, when there is a mechanical fix, `fix` with the corrected text. Each `fix` answers its own rule only; when every failure has one, `fixed_message` holds the whole message with all of them applied (versions after 2.29.0). Rule details are at `docs_url`.
 
 When every failure has a mechanical fix (a type's case, a missing colon), `--fix` rewrites the file for you:
 

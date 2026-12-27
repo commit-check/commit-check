@@ -13,6 +13,7 @@ from dataclasses import replace
 from commit_check.config import ConfigError, find_config_path, report_notice
 from commit_check.config_merger import ConfigMerger, parse_bool, parse_int, parse_list
 from commit_check.engine import (
+    BaseValidator,
     CheckOutcome,
     ValidationContext,
     ValidationEngine,
@@ -749,24 +750,21 @@ def _get_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _fix_message_file(path: str, rules: list, config: dict) -> None:
-    """Rewrite a commit message file when every failure in it has a fix.
+def _corrected_message(
+    message: str, engine: ValidationEngine, context: ValidationContext
+) -> tuple[str, list[str]]:
+    """*message* with every failure in it corrected, and the checks that took.
 
     A subject rule's fix is the corrected subject; every other rule's fix is
     the corrected message. Fixes go in one at a time, re-checking after
-    each, and a failure no fix can reach leaves the file as it was.
+    each. A failure no fix can reach gives ``("", [])``: a message that would
+    still be rejected is no correction.
     """
-    with open(path, encoding="utf-8") as f:
-        original = f.read()
-    message, comments = split_message_comments(original)
-    message = message.strip()
-    engine = ValidationEngine([r for r in rules if r.check in MESSAGE_CHECKS])
     fixed = []
     for _ in range(len(engine.rules) + 1):
-        context = ValidationContext(
-            stdin_text=message, stdin_is_message=True, config=config
+        outcomes = engine.validate_all_detailed(
+            replace(context, stdin_text=message, stdin_is_message=True)
         )
-        outcomes = engine.validate_all_detailed(context)
         failed = [o for o in outcomes if o.status == "fail"]
         fixable = [o for o in failed if o.fix]
         if not fixable:
@@ -779,6 +777,21 @@ def _fix_message_file(path: str, rules: list, config: dict) -> None:
             message = first.fix
         fixed.append(f"{first.rule_id} {first.check.replace('_', '-')}")
     if failed or not fixed:
+        return "", []
+    return message, fixed
+
+
+def _fix_message_file(path: str, rules: list, config: dict) -> None:
+    """Rewrite a commit message file when every failure in it has a fix."""
+    with open(path, encoding="utf-8") as f:
+        original = f.read()
+    message, comments = split_message_comments(original)
+    message, fixed = _corrected_message(
+        message.strip(),
+        ValidationEngine([r for r in rules if r.check in MESSAGE_CHECKS]),
+        ValidationContext(config=config),
+    )
+    if not fixed:
         return
     # The comment block and a scissors line with the diff below it stay in
     # the file, after the message where git's own template puts them, so
@@ -790,6 +803,30 @@ def _fix_message_file(path: str, rules: list, config: dict) -> None:
     with open(path, "w", encoding="utf-8") as f:
         f.write(rewritten)
     print(f"✎ fixed the commit message: {', '.join(fixed)}", file=sys.stderr)
+
+
+def _fixed_message(
+    engine: ValidationEngine,
+    context: ValidationContext,
+    outcomes: list[CheckOutcome],
+) -> str:
+    """The JSON result's ``fixed_message``: one text that passes every rule.
+
+    Each check's ``fix`` answers its own rule only, so a message that breaks
+    two of them has no ``fix`` to use as it stands. Empty when nothing failed
+    or when a failure needs a judgment.
+    """
+    checks = MESSAGE_CHECKS | PR_BODY_CHECKS | PR_TITLE_CHECKS
+    failed = [o for o in outcomes if o.status == "fail" and o.check in checks]
+    if not failed or not all(o.fix for o in failed):
+        return ""
+    if context.stdin_text is None and context.commit_file is None:
+        # The text is about to be handed over as if piped in. Naming the
+        # commit keeps its author the one a sign-off is written for.
+        context = replace(context, rev=context.rev or "HEAD")
+    message = BaseValidator._get_commit_message(context)
+    text_engine = ValidationEngine([r for r in engine.rules if r.check in checks])
+    return _corrected_message(message, text_engine, context)[0]
 
 
 def _resolve_commit_message_source(
@@ -1045,6 +1082,7 @@ def _run_range(
             found = ai_tools_in(commit_context, author=not context.not_a_commit)
             tools.update(found)
             report["ai_tools"] = found
+            report["fixed_message"] = _fixed_message(engine, commit_context, checked)
         reports.append(report)
     overall = overall_status(statuses)
     whole: dict[str, object] = {
@@ -1074,7 +1112,8 @@ def _run_json_output(
 
     When a message is checked, ``ai_tools`` lists the AI tools it names (and,
     for a commit, its author), whatever the policy: what a pull request
-    is labelled on.
+    is labelled on. ``fixed_message`` is the text to use in its place, when
+    every failure in it can be corrected.
     """
     outcomes: list[CheckOutcome] = engine.validate_all_detailed(context)
     overall = overall_status(o.status for o in outcomes)
@@ -1086,6 +1125,7 @@ def _run_json_output(
     }
     if args.message:
         report["ai_tools"] = ai_tools_in(context, author=not context.not_a_commit)
+        report["fixed_message"] = _fixed_message(engine, context, outcomes)
     print(json.dumps(report, indent=2))
     # Only a failure is an error. A skipped run, or one with no checks,
     # validated nothing, but that is not a policy violation, so it must not
