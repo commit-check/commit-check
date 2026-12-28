@@ -644,6 +644,41 @@ class TestRevRange:
         assert per_commit == [["Claude Code"], ["OpenAI Codex"]]
         assert report["ai_tools"] == ["Claude Code", "OpenAI Codex"]
 
+    @pytest.mark.parametrize("rev", ["HEAD", "HEAD~1..HEAD"])
+    def test_json_fixes_a_commit_in_the_name_of_its_author(
+        self, branch, monkeypatch, capsys, rev
+    ):
+        """The sign-off added is the commit author's, not that of whoever runs
+        the check."""
+        sha = self._commit("Fix: a", "--author", "Ada Lovelace <ada@company.com>")
+        flags = ["-m", "--require-signed-off-by=true", "--format", "json"]
+        assert self._run(monkeypatch, *flags, "--rev", rev) == 1
+        report = json.loads(capsys.readouterr().out)
+        if ".." in rev:
+            assert "fixed_message" not in report
+            (report,) = report["commits"]
+            assert report["sha"] == sha
+        assert report["fixed_message"] == (
+            "fix: a\n\nSigned-off-by: Ada Lovelace <ada@company.com>"
+        )
+
+    @pytest.mark.parametrize("rev", ["HEAD", "main..HEAD"])
+    def test_json_has_no_fix_for_a_merge_that_is_not_allowed(
+        self, branch, monkeypatch, capsys, rev
+    ):
+        """Its subject can be corrected, and it is still a merge."""
+        self._git("switch", "-q", "--detach", "main")
+        self._git("merge", "-q", "--no-ff", "feature/parser", "-m", "Fix: bring it in")
+        flags = ["-m", "--allow-merge-commits=false", "--format", "json"]
+        assert self._run(monkeypatch, *flags, "--rev", rev) == 1
+        report = json.loads(capsys.readouterr().out)
+        report = report["commits"][-1] if ".." in rev else report
+        failed = {
+            c["check"]: c["fix"] for c in report["checks"] if c["status"] == "fail"
+        }
+        assert failed == {"message": "fix: bring it in", "allow_merge_commits": ""}
+        assert report["fixed_message"] == ""
+
     def test_json_without_message_checks_names_no_ai_tools(
         self, branch, monkeypatch, capsys
     ):
@@ -3511,6 +3546,84 @@ class TestAiToolsInJson:
         mocker.patch("commit_check.engine.get_branch_name", return_value="feature/x")
         data = self._run_json(mocker, capsys, monkeypatch, "", "-b")
         assert "ai_tools" not in data
+
+
+class TestFixedMessageInJson:
+    """``fixed_message``: one text that passes, when every failure has a fix.
+
+    Each check's own ``fix`` repairs only what that check found, so a message
+    that breaks two rules has none that would pass.
+    """
+
+    CLAUDE = "Co-authored-by: Claude <noreply@anthropic.com>"
+
+    @pytest.fixture
+    def run(self, mocker, capsys, monkeypatch, pinned_author, tmp_path):
+        subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+        monkeypatch.chdir(tmp_path)
+
+        def _run(text, *argv):
+            mocker.patch("sys.stdin.isatty", return_value=False)
+            mocker.patch("sys.stdin.read", return_value=text)
+            monkeypatch.setattr("sys.argv", [CMD, "--format", "json", *argv])
+            return main(), json.loads(capsys.readouterr().out)
+
+        return _run
+
+    def test_it_corrects_every_failure_and_passes(self, run):
+        flags = ("-m", "--ai-attribution=forbid")
+        rc, data = run(f"Fix: add x\n\nWhy.\n\n{self.CLAUDE}\n", *flags)
+        assert rc == 1
+        assert data["fixed_message"] == "fix: add x\n\nWhy."
+        assert data["fixed_message"] not in [c["fix"] for c in data["checks"]]
+        assert run(data["fixed_message"], *flags)[0] == 0
+
+    def test_text_git_could_not_decode_is_not_handed_back(self, run):
+        data = run("fix: add x\n\n\ufffd\ufffd", "-m", "--subject-capitalized=true")[1]
+        assert data["fixed_message"] == ""
+
+    def test_empty_when_one_failure_needs_a_judgment(self, run):
+        """Which type the commit is cannot be worked out: half a fix is none."""
+        rc, data = run(f"add x\n\n{self.CLAUDE}\n", "-m", "--ai-attribution=forbid")
+        assert rc == 1
+        assert any(c["fix"] for c in data["checks"])
+        assert data["fixed_message"] == ""
+
+    def test_one_fix_can_answer_for_a_failure_without_its_own(self, run):
+        """The type is there to read once the marker before it is gone, as
+        ``--fix`` finds."""
+        flags = ("-m", "--allow-wip-commits=false")
+        _, data = run("[WIP] Fix: add x\n", *flags)
+        assert "" in [c["fix"] for c in data["checks"] if c["status"] == "fail"]
+        assert data["fixed_message"] == "fix: add x"
+        assert run(data["fixed_message"], *flags)[0] == 0
+
+    def test_empty_when_nothing_failed(self, run):
+        rc, data = run("fix: add x\n", "-m")
+        assert (rc, data["fixed_message"]) == (0, "")
+
+    def test_a_pull_request_title_has_one(self, run):
+        _, data = run("Fix: add x\n", "--pr-title", "--subject-capitalized=true")
+        assert data["fixed_message"] == "fix: Add x"
+
+    def test_a_first_line_that_names_the_ai_tool_is_not_taken_for_a_subject(self, run):
+        """The value found is the first line, the fix is still the whole text."""
+        body = f"Claude Code\n\nKeep this.\n\n{self.CLAUDE}\n"
+        _, data = run(body, "--pr-body", "--ai-attribution=forbid")
+        assert data["fixed_message"] == "Claude Code\n\nKeep this."
+
+    def test_a_failing_branch_does_not_stand_in_its_way(self, run):
+        subprocess.run(["git", "checkout", "-q", "-b", "nonsense"], check=True)
+        who = ["-c", "user.name=a", "-c", "user.email=a@company.com"]
+        commit = ["commit", "-q", "--allow-empty", "-m", "first"]
+        subprocess.run(["git", *who, *commit], check=True)
+        _, data = run("Fix: add x\n", "-m", "-b")
+        assert "branch" in [c["check"] for c in data["checks"] if c["status"] == "fail"]
+        assert data["fixed_message"] == "fix: add x"
+
+    def test_absent_when_no_message_is_checked(self, run, mocker):
+        mocker.patch("commit_check.engine.get_branch_name", return_value="feature/x")
+        assert "fixed_message" not in run("", "-b")[1]
 
 
 class TestBodyMaxLineLength:
