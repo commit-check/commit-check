@@ -17,12 +17,14 @@ from fnmatch import fnmatchcase
 from typing import ClassVar
 
 from commit_check import (
+    BITBUCKET_PR_PREFIX_PATTERN,
     COPILOT_OPENING_MESSAGE,
     DEFAULT_AI_DISCLOSURE_TRAILERS,
     DEPENDENCY_UPDATE_BOTS,
     GIT_AUTOSQUASH_SUBJECT_PATTERN,
     GIT_MERGE_SUBJECT_PATTERN,
     GIT_REVERT_SUBJECT_PATTERN,
+    HOST_PR_SUBJECT_PATTERN,
     ai_policy,
 )
 from commit_check.agent_config import MAX_FILE_SIZE as MAX_AGENT_FILE_SIZE
@@ -86,6 +88,8 @@ from commit_check.util import (
 
 _GIT_MERGE_SUBJECT = re.compile(GIT_MERGE_SUBJECT_PATTERN)
 _GIT_REVERT_SUBJECT = re.compile(GIT_REVERT_SUBJECT_PATTERN)
+_HOST_PR_SUBJECT = re.compile(HOST_PR_SUBJECT_PATTERN)
+_BITBUCKET_PR_PREFIX = re.compile(BITBUCKET_PR_PREFIX_PATTERN)
 
 
 def is_merge_subject(subject: str) -> bool:
@@ -96,6 +100,17 @@ def is_merge_subject(subject: str) -> bool:
     judged like any other.
     """
     return _GIT_MERGE_SUBJECT.match(subject) is not None
+
+
+def is_host_pr_message(message: str) -> bool:
+    """Whether a host wrote the subject of *message* for a pull request.
+
+    Takes the whole message: Bitbucket Data Center writes "Pull request #N:
+    <title>" for a squash too, and only the body says so. That one is not
+    exempt, since its title is the author's. This is no proof of a merge
+    either: Bitbucket Cloud and Azure DevOps write one subject for both.
+    """
+    return _HOST_PR_SUBJECT.match(message) is not None
 
 
 def is_revert_subject(subject: str) -> bool:
@@ -625,6 +640,15 @@ class SubjectValidator(BaseValidator):
             return ValidationResult.PASS
 
         self._checked_value = subject
+
+        prefix = _BITBUCKET_PR_PREFIX.match(subject)
+        # The body is read only for a Data Center subject, which needs it.
+        message = self._get_commit_message(context) if prefix else subject
+        if is_host_pr_message(message):
+            return ValidationResult.SKIP
+        if prefix:
+            # A squash: the title is the author's, "Pull request #N: " is not.
+            subject = subject[prefix.end() :]
 
         return self._validate_subject(subject)
 
@@ -1625,9 +1649,11 @@ class BodyLineLengthValidator(BaseValidator):
 
         self._checked_value = message
 
-        # git writes a merge commit's body (the conflict list) itself.
+        # git writes a merge commit's body (the conflict list) itself, and a
+        # host the body of a pull request it merges or squashes (its commits).
+        # Asked about the subject alone, so a Data Center squash counts too.
         subject = message.split("\n", 1)[0]
-        if is_merge_subject(subject):
+        if is_merge_subject(subject) or is_host_pr_message(subject):
             return ValidationResult.SKIP
 
         limit = self.rule.value

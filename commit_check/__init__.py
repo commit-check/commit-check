@@ -127,8 +127,9 @@ DEFAULT_AUTHOR_EMAIL_PATTERN = (
 # "branches", "remote-tracking branch", "tag", "commit", each possibly
 # plural), or "Merge <url>" (a local path too: "Merge ../repo", "Merge
 # /srv/repo") when pulling a remote's HEAD; GitLab writes
-# "Merge branch 'x' into 'y'", GitHub and Bitbucket "Merge pull request #N
-# ...", and the merge refs CI checks out read "Merge <sha> into <sha>".
+# "Merge branch 'x' into 'y'", GitHub and older Bitbucket Server "Merge pull
+# request #N ...", and the merge refs CI checks out read "Merge <sha> into
+# <sha>".
 # Anything else starting "Merge " is author prose and is held to the rules
 # like any other subject. Unanchored, so it can be embedded in a larger
 # pattern; match it with re.match.
@@ -136,6 +137,25 @@ GIT_MERGE_SUBJECT_PATTERN = (
     r"Merge (?:(?:remote-tracking )?branch(?:es)? '|tags? '|commits? '"
     r"|pull request #|[0-9a-f]{7,64} into [0-9a-f]{7,64}\b"
     r"|[a-z][a-z0-9+.-]*://|[\w.-]+@[\w.-]+:|\.{0,2}/)"
+)
+
+# What Bitbucket Data Center puts in front of the pull request's title, both
+# when it merges and when it squashes: "Pull request #N: <title>". Only the
+# body tells the two apart: a squash lists its commits under
+# "Squashed commit of the following:". Unanchored, like the patterns here.
+BITBUCKET_PR_PREFIX_PATTERN = r"Pull request #[0-9]+: "
+BITBUCKET_SQUASH_BODY_PATTERN = r"\n[ \t]*\r?\nSquashed commit of the following:"
+
+# The subjects a host writes for a merge and for a squash alike: Bitbucket
+# Cloud "Merged in <branch> (pull request #N)", Azure DevOps "Merged PR N:
+# <title>", and Bitbucket Data Center's above. The format rules do not judge
+# them, but they are kept apart from GIT_MERGE_SUBJECT_PATTERN because CC006
+# reads that one as proof of a merge, which these are not. Match it against
+# the whole message: a Data Center squash is left out, as its title is the
+# author's to get right.
+HOST_PR_SUBJECT_PATTERN = (
+    r"(?:Merged in \S+ \(pull request #[0-9]+\)|Merged PR [0-9]+: "
+    rf"|{BITBUCKET_PR_PREFIX_PATTERN}(?![\s\S]*{BITBUCKET_SQUASH_BODY_PATTERN}))"
 )
 
 # The subjects ``git commit --fixup``, ``--squash`` and ``--fixup=amend:``
