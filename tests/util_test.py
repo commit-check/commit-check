@@ -77,7 +77,9 @@ class TestUtil:
             )
             retval = get_branch_name()
             assert mock_cmd_output.call_count == 1
-            mock_cmd_output.assert_called_once_with(["git", "branch", "--show-current"])
+            mock_cmd_output.assert_called_once_with(
+                ["git", "branch", "--show-current"], errors="strict"
+            )
             assert retval == "HEAD" or retval  # depending on env vars
 
         @pytest.mark.benchmark
@@ -1302,6 +1304,14 @@ class TestCiSourceCommit:
         clean = dict.fromkeys(self.NAMES, "")
         with patch.dict(os.environ, {**clean, **env}):
             assert ci_source_commit() == expected
+
+
+def test_a_branch_name_is_never_read_as_another_one(tmp_path, monkeypatch):
+    _init_git_repo(tmp_path)
+    (tmp_path / ".git" / "HEAD").write_bytes(b"ref: refs/heads/topic\xff\n")
+    monkeypatch.chdir(tmp_path)
+    with pytest.raises(UnicodeDecodeError):
+        get_branch_name()
 
 
 class TestCommitsBetween:

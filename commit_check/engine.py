@@ -563,6 +563,12 @@ class BaseValidator(ABC):
         line then says *head* (``3 settings``) and every item is printed
         below it, rather than the first item and a count of the rest.
         """
+        # Git's output holds U+FFFD where its bytes were not UTF-8. A correction
+        # that quotes it would write the damaged text into the commit.
+        if fix and "\ufffd" in fix:
+            fix = None
+        if suggest and "\ufffd" in suggest:
+            suggest = None
         rule_dict = self.rule.to_dict()
         if head is not None:
             rule_dict["value_head"] = head
