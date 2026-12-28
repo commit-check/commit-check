@@ -158,6 +158,12 @@ HOST_PR_SUBJECT_PATTERN = (
     rf"|{BITBUCKET_PR_PREFIX_PATTERN}(?![\s\S]*{BITBUCKET_SQUASH_BODY_PATTERN}))"
 )
 
+# Bitbucket Cloud's subject when it syncs a pull request with its target:
+# "Merged main into feature/x". An author may well write "Merged stuff into
+# main", so the text alone exempts nothing: the commit has to be a merge too.
+# Unanchored, like the patterns here.
+HOST_SYNC_SUBJECT_PATTERN = r"Merged \S+ into \S"
+
 # The subjects ``git commit --fixup``, ``--squash`` and ``--fixup=amend:``
 # write: the marker, a space and the target's subject, or the bare marker
 # when the target's subject is empty. "fixup!x" or "Fixup! x" is the

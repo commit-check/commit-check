@@ -2182,6 +2182,31 @@ class TestMergeInGit:
         assert is_merge_commit("HEAD^1") is False
         assert is_merge_commit("topic") is False
 
+    def test_a_merge_is_one_in_a_clone_without_its_parents(self, tmp_path, monkeypatch):
+        """CI often clones the last commit alone."""
+        origin = tmp_path / "origin"
+        origin.mkdir()
+        _diverged_repo(origin)
+        # A message line that looks like a header is no parent.
+        body = "parent of the parser"
+        _run_git(origin, "commit", "-q", "--allow-empty", "-m", "feat: x", "-m", body)
+        _run_git(origin, "branch", "ordinary")
+        _run_git(origin, "merge", "-q", "--no-ff", "-m", "feat: bring in", "topic")
+        for branch, merge in (("main", True), ("ordinary", False)):
+            clone = tmp_path / branch
+            _run_git(
+                tmp_path,
+                "clone",
+                "-q",
+                "--depth=1",
+                "-b",
+                branch,
+                origin.as_uri(),
+                str(clone),
+            )
+            monkeypatch.chdir(clone)
+            assert is_merge_commit() is merge
+
     def test_a_root_commit_is_not(self, tmp_path, monkeypatch):
         _init_git_repo(tmp_path)
         _run_git(tmp_path, "commit", "-q", "--allow-empty", "-m", BASE_COMMIT_MSG)
