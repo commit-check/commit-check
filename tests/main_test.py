@@ -849,6 +849,12 @@ class TestFixOption:
                 ("--subject-capitalized=true",),
                 "fix: Add x\n\nbody\n",
             ),
+            # Nor does it lose what Bitbucket Data Center wrote for a squash.
+            (
+                "Pull request #12: fix: add x\n\nSquashed commit of the following:\n",
+                ("--subject-capitalized=true",),
+                "Pull request #12: fix: Add x\n\nSquashed commit of the following:\n",
+            ),
             # CC001 has no fix for "WIP: ...", but dropping the marker is one.
             ("WIP: fix: add x\n", ("--allow-wip-commits=false",), "fix: add x\n"),
             # The value is the trailer; the fix is the whole message.
