@@ -3578,6 +3578,10 @@ class TestFixedMessageInJson:
         assert data["fixed_message"] not in [c["fix"] for c in data["checks"]]
         assert run(data["fixed_message"], *flags)[0] == 0
 
+    def test_text_git_could_not_decode_is_not_handed_back(self, run):
+        data = run("fix: add x\n\n\ufffd\ufffd", "-m", "--subject-capitalized=true")[1]
+        assert data["fixed_message"] == ""
+
     def test_empty_when_one_failure_needs_a_judgment(self, run):
         """Which type the commit is cannot be worked out: half a fix is none."""
         rc, data = run(f"add x\n\n{self.CLAUDE}\n", "-m", "--ai-attribution=forbid")

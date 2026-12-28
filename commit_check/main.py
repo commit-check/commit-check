@@ -776,7 +776,8 @@ def _corrected_message(
         else:
             message = first.fix
         fixed.append(f"{first.rule_id} {first.check.replace('_', '-')}")
-    if failed or not fixed:
+    # U+FFFD stands for bytes that were not UTF-8: text to not write back.
+    if failed or not fixed or "\ufffd" in message:
         return "", []
     return message, fixed
 
