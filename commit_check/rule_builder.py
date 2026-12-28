@@ -8,6 +8,7 @@ from typing import Any
 
 from commit_check import (
     AI_ATTRIBUTION_POLICIES,
+    BITBUCKET_PR_PREFIX_PATTERN,
     DEFAULT_AI_ATTRIBUTION,
     DEFAULT_AI_DISCLOSURE_PATTERN,
     DEFAULT_AI_DISCLOSURE_TRAILERS,
@@ -21,6 +22,7 @@ from commit_check import (
     GIT_AUTOSQUASH_SUBJECT_PATTERN,
     GIT_MERGE_SUBJECT_PATTERN,
     GIT_REVERT_SUBJECT_PATTERN,
+    HOST_PR_SUBJECT_PATTERN,
 )
 from commit_check.agent_config import ALLOWLISTS
 from commit_check.ai_signatures import ALL_KNOWN_TOOLS, tool_called
@@ -1122,9 +1124,14 @@ class RuleBuilder:
         # prefix exactly as below, trailing space or quote included, so author
         # prose such as "Merged ...", "Merge the parser tables" or
         # "fixup!! ..." is still held to the format.
-        git_prefixes = rf"^(?:{GIT_MERGE_SUBJECT_PATTERN}|{GIT_REVERT_SUBJECT_PATTERN}|{GIT_AUTOSQUASH_SUBJECT_PATTERN})"
+        # The subjects a host writes for a pull request it merges are exempt
+        # too, but not a Bitbucket Data Center squash: the title behind its
+        # "Pull request #N: " is the author's and has to follow the format.
+        title = rf"^(?:{BITBUCKET_PR_PREFIX_PATTERN})?"
+        git_prefixes = rf"{title}(?:{GIT_MERGE_SUBJECT_PATTERN}|{GIT_REVERT_SUBJECT_PATTERN}|{GIT_AUTOSQUASH_SUBJECT_PATTERN})"
         return (
-            rf"^({types_pattern})(\([\w\-\.]+\))?(!)?: [^\n]+([\s\S]*)|{git_prefixes}"
+            rf"{title}({types_pattern})(\([\w\-\.]+\))?(!)?: [^\n]+([\s\S]*)"
+            rf"|{git_prefixes}|^{HOST_PR_SUBJECT_PATTERN}"
         )
 
     def _build_conventional_branch_regex(

@@ -530,8 +530,7 @@ def count_changed_lines(base: str, head: str) -> int | None:
 def get_range_authors_and_messages(base: str, head: str) -> list[tuple[str, str, str]]:
     """``(author name, author email, message)`` of each commit in *base*..*head*."""
     log = _git_stdout(
-        "log",
-        "--no-show-signature",
+        *PLAIN_LOG,
         "-z",
         "--format=%an%x1f%ae%x1f%B",
         "--end-of-options",
@@ -853,6 +852,18 @@ def is_pending_merge_message(path: str) -> bool:
     return False
 
 
+#: ``git log`` without the signature check that ``log.showSignature`` prints in
+#: front of each commit. Set as a config value: git before 2.10 refuses
+#: ``--no-show-signature``, and every commit would fail. The output is read as
+#: UTF-8, whatever ``i18n.logOutputEncoding`` or ``i18n.commitEncoding`` say.
+PLAIN_LOG = (
+    "-c",
+    "log.showSignature=false",
+    "-c",
+    "i18n.logOutputEncoding=UTF-8",
+    "log",
+)
+
 #: What :func:`get_commit_info` answers without asking git, by format and full
 #: commit id. An id names one content for good, so an entry is never stale.
 _COMMIT_INFO: dict[tuple[str, str], str] = {}
@@ -870,9 +881,8 @@ def commits_between(base: str, head: str) -> list[str] | None:
     """
     fields = "%x00".join(("%H", *(f"%{f}" for f in _COMMIT_FORMATS)))
     listed = git(
-        "log",
+        *PLAIN_LOG,
         "--reverse",
-        "--no-show-signature",
         f"--format={fields}%x00",
         f"{base}..{head}",
     )
@@ -916,7 +926,7 @@ def get_commit_info(format_string: str, sha: str = "HEAD") -> str:
     try:
         commands = [
             "git",
-            "log",
+            *PLAIN_LOG,
             "-n",
             "1",
             f"--pretty=format:%{format_string}",

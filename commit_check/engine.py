@@ -17,12 +17,14 @@ from fnmatch import fnmatchcase
 from typing import ClassVar
 
 from commit_check import (
+    BITBUCKET_PR_PREFIX_PATTERN,
     COPILOT_OPENING_MESSAGE,
     DEFAULT_AI_DISCLOSURE_TRAILERS,
     DEPENDENCY_UPDATE_BOTS,
     GIT_AUTOSQUASH_SUBJECT_PATTERN,
     GIT_MERGE_SUBJECT_PATTERN,
     GIT_REVERT_SUBJECT_PATTERN,
+    HOST_PR_SUBJECT_PATTERN,
     ai_policy,
 )
 from commit_check.agent_config import MAX_FILE_SIZE as MAX_AGENT_FILE_SIZE
@@ -86,6 +88,8 @@ from commit_check.util import (
 
 _GIT_MERGE_SUBJECT = re.compile(GIT_MERGE_SUBJECT_PATTERN)
 _GIT_REVERT_SUBJECT = re.compile(GIT_REVERT_SUBJECT_PATTERN)
+_HOST_PR_SUBJECT = re.compile(HOST_PR_SUBJECT_PATTERN)
+_BITBUCKET_PR_PREFIX = re.compile(BITBUCKET_PR_PREFIX_PATTERN)
 
 
 def is_merge_subject(subject: str) -> bool:
@@ -96,6 +100,17 @@ def is_merge_subject(subject: str) -> bool:
     judged like any other.
     """
     return _GIT_MERGE_SUBJECT.match(subject) is not None
+
+
+def is_host_pr_message(message: str) -> bool:
+    """Whether a host wrote the subject of *message* for a pull request.
+
+    Takes the whole message: Bitbucket Data Center writes "Pull request #N:
+    <title>" for a squash too, and only the body says so. That one is not
+    exempt, since its title is the author's. This is no proof of a merge
+    either: Bitbucket Cloud and Azure DevOps write one subject for both.
+    """
+    return _HOST_PR_SUBJECT.match(message) is not None
 
 
 def is_revert_subject(subject: str) -> bool:
@@ -616,6 +631,9 @@ class CommitMessageValidator(BaseValidator):
 class SubjectValidator(BaseValidator):
     """Validates commit subject lines."""
 
+    # The "Pull request #N: " Bitbucket Data Center put before the subject.
+    _host_prefix = ""
+
     def validate(self, context: ValidationContext) -> ValidationResult:
         if self._should_skip_commit_validation(context):
             return ValidationResult.SKIP
@@ -626,7 +644,28 @@ class SubjectValidator(BaseValidator):
 
         self._checked_value = subject
 
+        prefix = _BITBUCKET_PR_PREFIX.match(subject)
+        # The body is read only for a Data Center subject, which needs it.
+        message = self._get_commit_message(context) if prefix else subject
+        if is_host_pr_message(message):
+            return ValidationResult.SKIP
+        if prefix:
+            # A squash: the title is the author's, "Pull request #N: " is not.
+            subject = subject[prefix.end() :]
+        self._host_prefix = prefix.group() if prefix else ""
+
         return self._validate_subject(subject)
+
+    def _print_failure(
+        self, actual_value: str, *, fix: str | None = None, **details: str | None
+    ) -> None:
+        # The report quotes the subject as it stands, and --fix puts the fix
+        # in place of that same line, so both keep the prefix.
+        super()._print_failure(
+            self._host_prefix + actual_value,
+            fix=self._host_prefix + fix if fix else None,
+            **details,
+        )
 
     def _get_subject(self, context: ValidationContext) -> str:
         """Extract subject from commit message."""
@@ -841,8 +880,10 @@ class SubjectLengthValidator(SubjectValidator):
         if self._written_by_dependency_bot():
             return ValidationResult.SKIP
 
-        # Name the suffix left out, so the count matches what the author sees.
-        uncounted = f', not counting "{suffix.group().strip()}"' if suffix else ""
+        # Name what is left out, so the count matches what the author sees.
+        left_out = [self._host_prefix, suffix.group() if suffix else ""]
+        quoted = " and ".join(f'"{part.strip()}"' for part in left_out if part)
+        uncounted = f", not counting {quoted}" if quoted else ""
         # "At most 20" states the rule; the measured length says how far off
         # the subject is, and the difference is what decides between trimming
         # a word and rewriting the line.
@@ -1625,9 +1666,11 @@ class BodyLineLengthValidator(BaseValidator):
 
         self._checked_value = message
 
-        # git writes a merge commit's body (the conflict list) itself.
+        # git writes a merge commit's body (the conflict list) itself, and a
+        # host the body of a pull request it merges or squashes (its commits).
+        # Asked about the subject alone, so a Data Center squash counts too.
         subject = message.split("\n", 1)[0]
-        if is_merge_subject(subject):
+        if is_merge_subject(subject) or is_host_pr_message(subject):
             return ValidationResult.SKIP
 
         limit = self.rule.value

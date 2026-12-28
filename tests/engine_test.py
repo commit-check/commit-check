@@ -4882,6 +4882,145 @@ class TestImperativeMorphology:
         assert self._verdict("Merge the parser tables") == ValidationResult.PASS
 
 
+_DC_MERGE_BODY = """Merge in PROJ/demo from feature/x to main
+
+* commit '1234567890123456789012345678901234567890':
+  Drop the old trigger"""
+_DC_SQUASH_BODY = """Merge in PROJ/demo from feature/x to main
+
+Squashed commit of the following:
+
+commit 1234567890123456789012345678901234567890
+Author: Dev <dev@corp.io>
+
+    Drop the old trigger"""
+
+
+def _failed_codes(message=None):
+    """The checks *message*, or the commit at HEAD without one, fails under
+    the default rules with the optional subject and body rules turned on."""
+    config = get_default_config()
+    config["commit"].update(
+        subject_capitalized=True, subject_imperative=True, body_max_line_length=40
+    )
+    rules = [
+        rule
+        for rule in RuleBuilder(config).build_all_rules()
+        if rule.check in ("message", "body_max_line_length")
+        or rule.check.startswith("subject_")
+    ]
+    assert len(rules) == 6
+    failed = []
+    for rule in rules:
+        validator = ValidationEngine.VALIDATOR_MAP[rule.check](rule)
+        validator._suppress_output = True
+        if (
+            validator.validate(ValidationContext(stdin_text=message))
+            == ValidationResult.FAIL
+        ):
+            failed.append(rule.check)
+    return failed
+
+
+class TestHostPullRequestSubjects:
+    """The subjects Bitbucket and Azure DevOps write when they merge a pull
+    request are not the author's, and no format rule judges them."""
+
+    LONG_TITLE = "removed " + "x" * 90
+
+    @pytest.mark.parametrize(
+        "message",
+        [
+            f"Pull request #12: {LONG_TITLE}\n\n{_DC_MERGE_BODY}",
+            f"Pull request #12: {LONG_TITLE}",
+            f"Merged in feature/{'x' * 90} (pull request #12)\n\nremoved it",
+            f"Merged PR 12: {LONG_TITLE}",
+        ],
+    )
+    def test_merge_is_not_judged(self, message):
+        assert _failed_codes(message) == []
+
+    def test_data_center_squash_is_judged_by_its_title(self):
+        """The prefix is the host's, so it neither fails a good title nor
+        counts towards its length; the title behind it is the author's."""
+        title = "fix: Drop " + "x" * 70
+        assert len(title) == 80
+        assert _failed_codes(f"Pull request #12: {title}\n\n{_DC_SQUASH_BODY}") == []
+        assert _failed_codes(f"Pull request #12: {title}x\n\n{_DC_SQUASH_BODY}") == [
+            "subject_max_length"
+        ]
+        assert _failed_codes(
+            f"Pull request #12: removed the trigger\n\n{_DC_SQUASH_BODY}"
+        ) == ["message", "subject_capitalized", "subject_imperative"]
+
+    @pytest.mark.parametrize(
+        "suffix, left_out",
+        [("", '"Pull request #12:"'), (" (#3)", '"Pull request #12:" and "(#3)"')],
+    )
+    def test_the_length_names_what_it_leaves_out(self, suffix, left_out):
+        """The report quotes the whole subject, so it says why the count is
+        lower than that line's length."""
+        validator = SubjectLengthValidator(
+            ValidationRule(check="subject_max_length", value=10)
+        )
+        validator._suppress_output = True
+        subject = f"Pull request #12: Drop the cache{suffix}"
+        validator.validate(
+            ValidationContext(stdin_text=f"{subject}\n\n{_DC_SQUASH_BODY}")
+        )
+        assert validator._last_failure["value"] == subject
+        assert validator._last_failure["error"] == (
+            f"Subject is 14 characters, not counting {left_out}; "
+            "it must be at most 10 characters"
+        )
+
+    def test_data_center_squash_of_a_revert_passes(self):
+        message = f'Pull request #12: Revert "feat: x"\n\n{_DC_SQUASH_BODY}'
+        assert "message" not in _failed_codes(message)
+
+    @pytest.mark.parametrize(
+        "message",
+        [
+            "Merged in the parser rewrite",
+            "Merged in feature/x",
+            "Merged PR twelve: the parser",
+            "Pull request 12: the parser",
+            "Pull request #12 adds the parser",
+            "pull request #12: the parser",
+        ],
+    )
+    def test_author_prose_is_still_judged(self, message):
+        assert "message" in _failed_codes(message)
+
+    def test_a_real_merge_and_squash(self, tmp_path, monkeypatch):
+        git = _diverged_topic_repo(tmp_path)
+        monkeypatch.chdir(tmp_path)
+        subject = "Pull request #12: removed the trigger"
+
+        git("merge", "-q", "--no-ff", "-m", subject, "-m", _DC_MERGE_BODY, "topic")
+        assert _failed_codes() == []
+        assert _merge_verdict(False) == ValidationResult.FAIL
+
+        git("commit", "-q", "--allow-empty", "-m", subject, "-m", _DC_SQUASH_BODY)
+        assert "message" in _failed_codes()
+
+    @pytest.mark.parametrize(
+        "subject",
+        [
+            "Pull request #12: Drop the trigger",
+            "Merged in feature/x (pull request #12)",
+            "Merged PR 12: Drop the trigger",
+        ],
+    )
+    def test_a_squash_is_not_called_a_merge(self, tmp_path, monkeypatch, subject):
+        """The hosts write one subject for both, so for CC006 it proves
+        nothing: only the parents do."""
+        git = _diverged_topic_repo(tmp_path)
+        monkeypatch.chdir(tmp_path)
+        git("commit", "-q", "--allow-empty", "-m", subject)
+        assert _merge_verdict(False) == ValidationResult.PASS
+
+
 class TestIsMergeSubject:
     """Only the subjects merge tools write count as merge subjects."""
 

@@ -817,12 +817,13 @@ class TestRevRange:
         run = subprocess.run
 
         def counted(command, *args, **kwargs):
-            calls.append(command[1])
+            if "log" in command:
+                calls.append(command)
             return run(command, *args, **kwargs)
 
         monkeypatch.setattr(subprocess, "run", counted)
         self._run(monkeypatch, "-m", "--author-name", "--rev", "main..HEAD")
-        assert calls.count("log") == 1
+        assert len(calls) == 1
 
 
 class TestFixOption:
@@ -848,6 +849,12 @@ class TestFixOption:
                 "Fix: add x\n\nbody\n",
                 ("--subject-capitalized=true",),
                 "fix: Add x\n\nbody\n",
+            ),
+            # Nor does it lose what Bitbucket Data Center wrote for a squash.
+            (
+                "Pull request #12: fix: add x\n\nSquashed commit of the following:\n",
+                ("--subject-capitalized=true",),
+                "Pull request #12: fix: Add x\n\nSquashed commit of the following:\n",
             ),
             # CC001 has no fix for "WIP: ...", but dropping the marker is one.
             ("WIP: fix: add x\n", ("--allow-wip-commits=false",), "fix: add x\n"),
