@@ -189,15 +189,19 @@ def get_branch_name() -> str:
     when none names one.
 
     :returns: A `str` describing the current branch name.
+    :raises ValueError: when the name is not valid UTF-8.
     """
     try:
         # Git 2.22 and above supports `git branch --show-current`
         commands = ["git", "branch", "--show-current"]
-        # Strict: the name is given back to git, and one with a replaced
-        # character could be the name of another branch.
-        branch_name = cmd_output(commands, errors="strict")
+        branch_name = cmd_output(commands)
     except CalledProcessError:
         branch_name = ""
+
+    # The name is given back to git, and one with a replaced character could
+    # be the name of another branch.
+    if "\ufffd" in branch_name:
+        raise ValueError(f"the branch name {branch_name.strip()!r} is not valid UTF-8")
 
     if not branch_name:
         branch_name = _ci_branch_name() or "HEAD"
@@ -1087,10 +1091,9 @@ def git_merge_base(target_branch: str, current_branch: str) -> int:
         return 128
 
 
-def cmd_output(commands: list, errors: str = "replace") -> str:
+def cmd_output(commands: list) -> str:
     """Run command
     :param commands: list of commands
-    :param errors: what to do with bytes that are not UTF-8, as for ``open()``
 
     :returns: Get `str` output.
     """
@@ -1101,7 +1104,7 @@ def cmd_output(commands: list, errors: str = "replace") -> str:
         capture_output=True,
         check=False,
         encoding="utf-8",
-        errors=errors,
+        errors="replace",
     )
     if result.returncode == 0 and result.stdout is not None:
         return result.stdout

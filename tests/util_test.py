@@ -77,9 +77,7 @@ class TestUtil:
             )
             retval = get_branch_name()
             assert mock_cmd_output.call_count == 1
-            mock_cmd_output.assert_called_once_with(
-                ["git", "branch", "--show-current"], errors="strict"
-            )
+            mock_cmd_output.assert_called_once_with(["git", "branch", "--show-current"])
             assert retval == "HEAD" or retval  # depending on env vars
 
         @pytest.mark.benchmark
@@ -1310,7 +1308,7 @@ def test_a_branch_name_is_never_read_as_another_one(tmp_path, monkeypatch):
     _init_git_repo(tmp_path)
     (tmp_path / ".git" / "HEAD").write_bytes(b"ref: refs/heads/topic\xff\n")
     monkeypatch.chdir(tmp_path)
-    with pytest.raises(UnicodeDecodeError):
+    with pytest.raises(ValueError, match="not valid UTF-8"):
         get_branch_name()
 
 
