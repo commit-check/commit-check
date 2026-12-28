@@ -662,6 +662,23 @@ class TestRevRange:
             "fix: a\n\nSigned-off-by: Ada Lovelace <ada@company.com>"
         )
 
+    @pytest.mark.parametrize("rev", ["HEAD", "main..HEAD"])
+    def test_json_has_no_fix_for_a_merge_that_is_not_allowed(
+        self, branch, monkeypatch, capsys, rev
+    ):
+        """Its subject can be corrected, and it is still a merge."""
+        self._git("switch", "-q", "--detach", "main")
+        self._git("merge", "-q", "--no-ff", "feature/parser", "-m", "Fix: bring it in")
+        flags = ["-m", "--allow-merge-commits=false", "--format", "json"]
+        assert self._run(monkeypatch, *flags, "--rev", rev) == 1
+        report = json.loads(capsys.readouterr().out)
+        report = report["commits"][-1] if ".." in rev else report
+        failed = {
+            c["check"]: c["fix"] for c in report["checks"] if c["status"] == "fail"
+        }
+        assert failed == {"message": "fix: bring it in", "allow_merge_commits": ""}
+        assert report["fixed_message"] == ""
+
     def test_json_without_message_checks_names_no_ai_tools(
         self, branch, monkeypatch, capsys
     ):
@@ -3568,6 +3585,15 @@ class TestFixedMessageInJson:
         assert any(c["fix"] for c in data["checks"])
         assert data["fixed_message"] == ""
 
+    def test_one_fix_can_answer_for_a_failure_without_its_own(self, run):
+        """The type is there to read once the marker before it is gone, as
+        ``--fix`` finds."""
+        flags = ("-m", "--allow-wip-commits=false")
+        _, data = run("[WIP] Fix: add x\n", *flags)
+        assert "" in [c["fix"] for c in data["checks"] if c["status"] == "fail"]
+        assert data["fixed_message"] == "fix: add x"
+        assert run(data["fixed_message"], *flags)[0] == 0
+
     def test_empty_when_nothing_failed(self, run):
         rc, data = run("fix: add x\n", "-m")
         assert (rc, data["fixed_message"]) == (0, "")
@@ -3575,6 +3601,12 @@ class TestFixedMessageInJson:
     def test_a_pull_request_title_has_one(self, run):
         _, data = run("Fix: add x\n", "--pr-title", "--subject-capitalized=true")
         assert data["fixed_message"] == "fix: Add x"
+
+    def test_a_first_line_that_names_the_ai_tool_is_not_taken_for_a_subject(self, run):
+        """The value found is the first line, the fix is still the whole text."""
+        body = f"Claude Code\n\nKeep this.\n\n{self.CLAUDE}\n"
+        _, data = run(body, "--pr-body", "--ai-attribution=forbid")
+        assert data["fixed_message"] == "Claude Code\n\nKeep this."
 
     def test_a_failing_branch_does_not_stand_in_its_way(self, run):
         subprocess.run(["git", "checkout", "-q", "-b", "nonsense"], check=True)

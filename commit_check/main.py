@@ -771,7 +771,7 @@ def _corrected_message(
             break
         first = fixable[0]
         subject = message.split("\n", 1)[0]
-        if first.value == subject:
+        if first.value == subject and first.check not in AI_TEXT_CHECKS:
             message = first.fix + message[len(subject) :]
         else:
             message = first.fix
@@ -814,11 +814,14 @@ def _fixed_message(
 
     Each check's ``fix`` answers its own rule only, so a message that breaks
     two of them has no ``fix`` to use as it stands. Empty when nothing failed
-    or when a failure needs a judgment.
+    or when a failure is left that needs a judgment.
     """
     checks = MESSAGE_CHECKS | PR_BODY_CHECKS | PR_TITLE_CHECKS
-    failed = [o for o in outcomes if o.status == "fail" and o.check in checks]
-    if not failed or not all(o.fix for o in failed):
+    failed = {o.check for o in outcomes if o.status == "fail" and o.check in checks}
+    # One fix can answer for a failure that has none of its own: with "WIP: "
+    # gone, the type is there to read. A merge is a merge whatever its message
+    # says, and the text alone, as it is re-checked below, would not show it.
+    if not failed or "allow_merge_commits" in failed:
         return ""
     if context.stdin_text is None and context.commit_file is None:
         # The text is about to be handed over as if piped in. Naming the
