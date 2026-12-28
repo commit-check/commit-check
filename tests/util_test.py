@@ -27,6 +27,7 @@ from commit_check.util import (
     get_git_remotes,
     get_pending_author_identity,
     get_push_commits,
+    get_range_authors_and_messages,
     get_remote_branch_sha,
     get_tags_at,
     get_upstream_branch,
@@ -615,6 +616,8 @@ class TestUtil:
                 "git",
                 "-c",
                 "log.showSignature=false",
+                "-c",
+                "i18n.logOutputEncoding=UTF-8",
                 "log",
                 "-n",
                 "1",
@@ -653,6 +656,8 @@ class TestUtil:
                 "git",
                 "-c",
                 "log.showSignature=false",
+                "-c",
+                "i18n.logOutputEncoding=UTF-8",
                 "log",
                 "-n",
                 "1",
@@ -1297,6 +1302,22 @@ class TestCommitsBetween:
         subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
         monkeypatch.chdir(tmp_path)
         assert commits_between("no-such-ref", "HEAD") is None
+
+
+@pytest.mark.parametrize("key", ["i18n.logOutputEncoding", "i18n.commitEncoding"])
+def test_a_message_is_read_as_utf8_whatever_git_prints(key, tmp_path, monkeypatch):
+    _init_git_repo(tmp_path)
+    _run_git(tmp_path, "commit", "-qm", BASE_COMMIT_MSG, "--allow-empty")
+    base = _run_git(tmp_path, "rev-parse", "HEAD")
+    (tmp_path / "message").write_text("feat: 修复解析器", encoding="utf-8")
+    _run_git(tmp_path, "commit", "-q", "--allow-empty", "-F", "message")
+    _run_git(tmp_path, "config", key, "GBK")
+    monkeypatch.chdir(tmp_path)
+    assert get_commit_info("s") == "feat: 修复解析器"
+    assert subject_of("HEAD") == "feat: 修复解析器"
+    assert [
+        message for *_, message in get_range_authors_and_messages(base, "HEAD")
+    ] == ["feat: 修复解析器\n"]
 
 
 def test_a_signature_check_git_prints_is_not_read(tmp_path, monkeypatch):
