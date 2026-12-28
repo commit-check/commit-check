@@ -33,19 +33,23 @@ CONFIG_FILES = (
 )
 #: How a reflog entry reads when it made a commit, not when it moved to one.
 MADE_A_COMMIT = re.compile(
-    r"commit\b|revert|merge .*: Merge made|(?:pull|rebase)\b.*\((?:reword|squash)\):"
+    r"commit\b|revert|(?:merge|pull)\b.*: Merge made"
+    r"|(?:pull|rebase)\b.*\((?:reword|squash)\):"
 )
 #: How it reads when it copied one, message and all. ``git pull --rebase``
-#: writes the same steps under its own name.
+#: writes the same steps under its own name, and a cherry-pick that stopped at
+#: a conflict ends as a commit.
 COPIED_A_COMMIT = re.compile(
-    r"cherry-pick|am\b|(?:pull|rebase)\b.*\((?:pick|edit|fixup|continue)\):"
+    r"cherry-pick|commit \(cherry-pick\)|am\b|(?:pull|rebase)\b.*\((?:pick|edit|fixup|continue)\):"
 )
 #: Rules an agent does not write for. The advice on the author is to set a git
 #: identity, which is the user's to do.
 NOT_TOLD = ("author_name", "author_email", "tag")
 #: The most commits judged after one command. The next one goes on from there.
 MAX_COMMITS = 10
-TIMEOUT = 30
+#: Shorter than the 30 seconds after which Copilot ends the hook itself, which
+#: would leave no note that the check was tried.
+TIMEOUT = 20
 
 
 def run(args: list[str], cwd: str) -> subprocess.CompletedProcess[str] | None:

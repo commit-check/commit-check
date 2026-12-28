@@ -235,6 +235,40 @@ class TestPostToolUse:
         agent.git("cherry-pick", "--allow-empty", "feature/parser~1")
         assert agent.ran_a_command() is None
 
+    def test_a_copy_that_met_a_conflict_is_still_the_users(self, agent, monkeypatch):
+        parser = agent.repo / "parser.py"
+        with monkeypatch.context() as earlier:
+            for who in ("AUTHOR", "COMMITTER"):
+                earlier.setenv(f"GIT_{who}_DATE", "2026-01-01T00:00:00Z")
+            agent.git("switch", "-q", "-c", "feature/parser")
+            parser.write_text("theirs", encoding="utf-8")
+            agent.git("add", "parser.py")
+            agent.commit("The user's own commit")
+            agent.git("switch", "-q", "main")
+            parser.write_text("ours", encoding="utf-8")
+            agent.git("add", "parser.py")
+            agent.commit("feat: add a parser")
+        agent.start()
+        with pytest.raises(subprocess.CalledProcessError):
+            agent.git("cherry-pick", "feature/parser")
+        parser.write_text("both", encoding="utf-8")
+        agent.git("add", "parser.py")
+        agent.git("-c", "core.editor=true", "cherry-pick", "--continue")
+        assert agent.git("log", "-1", "--format=%s") == "The user's own commit"
+        assert agent.ran_a_command() is None
+
+    def test_a_merge_made_by_a_pull_is_the_agents(self, agent, tmp_path):
+        policy = "[commit]\nallow_merge_commits = false\n"
+        (agent.repo / "cchk.toml").write_text(policy, encoding="utf-8")
+        upstream = tmp_path / "upstream.git"
+        agent.commit("feat: add a lexer")
+        agent.git("clone", "-q", "--bare", ".", str(upstream))
+        agent.git("reset", "-q", "--hard", "HEAD~1")
+        agent.start()
+        agent.commit("feat: add a parser")
+        agent.git("pull", "-q", "--no-rebase", "--no-edit", str(upstream), "main")
+        assert "CC006" in agent.ran_a_command()
+
     def test_a_commit_is_followed_through_a_pull_that_rebases(self, agent, tmp_path):
         upstream = tmp_path / "upstream.git"
         agent.commit("feat: add a lexer")
