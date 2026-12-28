@@ -5028,6 +5028,35 @@ class TestHostPullRequestSubjects:
         git("commit", "-q", "--allow-empty", "-m", subject, "-m", body)
         assert sorted(_failed_codes()) == judged
 
+    @pytest.mark.parametrize(
+        "subject",
+        [
+            "Merged main into feature/x",
+            "Merged in feature/x (pull request #12)",
+            "Merged PR 12: Drop the trigger",
+            "Pull request #12: Drop the trigger",
+        ],
+    )
+    def test_a_host_merge_owes_no_ai_disclosure(self, tmp_path, monkeypatch, subject):
+        """``ai_attribution = "require"`` asks no merge a host made, but an
+        ordinary commit or a squash with the same subject still owes one."""
+        git = _diverged_topic_repo(tmp_path)
+        monkeypatch.chdir(tmp_path)
+        config = get_default_config()
+        config["commit"]["ai_attribution"] = "require"
+        rules = RuleBuilder(config).build_all_rules()
+        rule = next(rule for rule in rules if rule.check == "ai_disclosure")
+
+        def verdict():
+            validator = AiAttributionValidator(rule)
+            validator._suppress_output = True
+            return validator.validate(ValidationContext())
+
+        git("merge", "-q", "--no-ff", "-m", subject, "topic")
+        assert verdict() == ValidationResult.PASS
+        git("commit", "-q", "--allow-empty", "-m", subject)
+        assert verdict() == ValidationResult.FAIL
+
     def test_a_custom_pattern_still_judges_a_sync_merge(self, tmp_path, monkeypatch):
         git = _diverged_topic_repo(tmp_path)
         monkeypatch.chdir(tmp_path)

@@ -2154,7 +2154,7 @@ class AiAttributionValidator(BaseValidator):
                 return ValidationResult.PASS
             verdict = self._judge_disclosure(message, report, accepted, pattern)
             if verdict is ValidationResult.PASS and self._owes_disclosure(
-                message, report, context.not_a_commit
+                message, report, context
             ):
                 return self._fail_undeclared(accepted, message.split("\n", 1)[0])
             return verdict
@@ -2163,20 +2163,26 @@ class AiAttributionValidator(BaseValidator):
         return self._judge_person_role(message, report, accepted, pattern)
 
     def _owes_disclosure(
-        self, message: str, report: ai_policy.AiPolicyReport, not_a_commit: bool
+        self,
+        message: str,
+        report: ai_policy.AiPolicyReport,
+        context: ValidationContext,
     ) -> bool:
         """Whether ``ai_attribution = "require"`` finds this commit silent.
 
         A pull request title or description is no commit, and a merge,
         revert or fixup commit is one git wrote: none of them is asked.
         """
-        if not self.rule.required or not_a_commit or report.declared:
+        if not self.rule.required or context.not_a_commit or report.declared:
             return False
         subject = message.split("\n", 1)[0]
         return not (
             is_merge_subject(subject)
             or is_revert_subject(subject)
             or is_autosquash_subject(subject)
+            or self._is_host_sync_merge(subject, context)
+            # A squash can carry this subject too, and is asked.
+            or (is_host_pr_message(subject) and self._is_merge_in_git(context))
         )
 
     def _fail_undeclared(self, accepted: list[str], subject: str) -> ValidationResult:
