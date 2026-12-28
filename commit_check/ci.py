@@ -30,7 +30,7 @@ from .engine import ValidationContext, ValidationEngine, ValidationResult
 from .main import _VersionAction
 from .rule_builder import RuleBuilder, ValidationRule
 from .rules_catalog import PR_FILES_CHECKS, RULES_BY_CHECK
-from .util import git, resolve_commit, shallow_ends
+from .util import PLAIN_LOG, git, resolve_commit, shallow_ends
 
 # Option name -> on by default. The names are the Action's input names.
 CHECKS: dict[str, bool] = {
@@ -170,9 +170,8 @@ def find_request(env: Mapping[str, str]) -> Request | None:
 def subject_of(rev: str) -> str:
     """The commit's subject line, safe to print: it is text anyone can write."""
     subject = git(
-        "log",
+        *PLAIN_LOG,
         "-1",
-        "--no-show-signature",
         "--format=%s",
         "--end-of-options",
         rev,

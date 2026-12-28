@@ -817,12 +817,13 @@ class TestRevRange:
         run = subprocess.run
 
         def counted(command, *args, **kwargs):
-            calls.append(command[1])
+            if "log" in command:
+                calls.append(command)
             return run(command, *args, **kwargs)
 
         monkeypatch.setattr(subprocess, "run", counted)
         self._run(monkeypatch, "-m", "--author-name", "--rev", "main..HEAD")
-        assert calls.count("log") == 1
+        assert len(calls) == 1
 
 
 class TestFixOption:
