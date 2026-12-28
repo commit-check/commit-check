@@ -25,6 +25,7 @@ from commit_check import (
     GIT_MERGE_SUBJECT_PATTERN,
     GIT_REVERT_SUBJECT_PATTERN,
     HOST_PR_SUBJECT_PATTERN,
+    HOST_SYNC_SUBJECT_PATTERN,
     ai_policy,
 )
 from commit_check.agent_config import MAX_FILE_SIZE as MAX_AGENT_FILE_SIZE
@@ -89,6 +90,7 @@ from commit_check.util import (
 _GIT_MERGE_SUBJECT = re.compile(GIT_MERGE_SUBJECT_PATTERN)
 _GIT_REVERT_SUBJECT = re.compile(GIT_REVERT_SUBJECT_PATTERN)
 _HOST_PR_SUBJECT = re.compile(HOST_PR_SUBJECT_PATTERN)
+_HOST_SYNC_SUBJECT = re.compile(HOST_SYNC_SUBJECT_PATTERN)
 _BITBUCKET_PR_PREFIX = re.compile(BITBUCKET_PR_PREFIX_PATTERN)
 
 
@@ -424,6 +426,32 @@ class BaseValidator(ABC):
             body = get_commit_info("b")
         return f"{subject}\n\n{body}".strip()
 
+    @staticmethod
+    def _is_merge_in_git(context: ValidationContext) -> bool:
+        """Whether git itself says the commit under test is a merge.
+
+        An existing commit is a merge when it has more than one parent. A
+        commit-msg hook runs before the commit exists, so there it is git's
+        own message file while a merge is under way. Piped text names no
+        commit, so only its subject can say.
+        """
+        if context.stdin_text is not None:
+            return False
+        if context.commit_file:
+            return is_pending_merge_message(context.commit_file)
+        return is_merge_commit(context.rev or "HEAD")
+
+    @classmethod
+    def _is_host_sync_merge(cls, subject: str, context: ValidationContext) -> bool:
+        """Whether a host wrote *subject* to sync a pull request with its target.
+
+        "Merged main into feature/x" could be the author's as well, so git has
+        to say that the commit is a merge. It is only asked about that subject.
+        """
+        return _HOST_SYNC_SUBJECT.match(subject) is not None and cls._is_merge_in_git(
+            context
+        )
+
     def _author_in_ignore_list(
         self,
         context: ValidationContext,
@@ -563,6 +591,12 @@ class BaseValidator(ABC):
         line then says *head* (``3 settings``) and every item is printed
         below it, rather than the first item and a count of the rest.
         """
+        # Git's output holds U+FFFD where its bytes were not UTF-8. A correction
+        # that quotes it would write the damaged text into the commit.
+        if fix and "\ufffd" in fix:
+            fix = None
+        if suggest and "\ufffd" in suggest:
+            suggest = None
         rule_dict = self.rule.to_dict()
         if head is not None:
             rule_dict["value_head"] = head
@@ -608,6 +642,10 @@ class CommitMessageValidator(BaseValidator):
         if self.rule.regex and re.match(self.rule.regex, message):
             return ValidationResult.PASS
 
+        # A team's own message_pattern exempts no merge, and not this one.
+        if self.rule.enforces_spec and self._is_host_sync_merge(message, context):
+            return ValidationResult.PASS
+
         if self._opens_a_copilot_pull_request(message, context):
             return ValidationResult.SKIP
 
@@ -647,7 +685,7 @@ class SubjectValidator(BaseValidator):
         prefix = _BITBUCKET_PR_PREFIX.match(subject)
         # The body is read only for a Data Center subject, which needs it.
         message = self._get_commit_message(context) if prefix else subject
-        if is_host_pr_message(message):
+        if is_host_pr_message(message) or self._is_host_sync_merge(subject, context):
             return ValidationResult.SKIP
         if prefix:
             # A squash: the title is the author's, "Pull request #N: " is not.
@@ -1670,7 +1708,11 @@ class BodyLineLengthValidator(BaseValidator):
         # host the body of a pull request it merges or squashes (its commits).
         # Asked about the subject alone, so a Data Center squash counts too.
         subject = message.split("\n", 1)[0]
-        if is_merge_subject(subject) or is_host_pr_message(subject):
+        if (
+            is_merge_subject(subject)
+            or is_host_pr_message(subject)
+            or self._is_host_sync_merge(subject, context)
+        ):
             return ValidationResult.SKIP
 
         limit = self.rule.value
@@ -1926,21 +1968,6 @@ class CommitTypeValidator(BaseValidator):
         # message reads "feat: bring in the parser" is still a merge.
         return not (context is not None and self._is_merge_in_git(context))
 
-    @staticmethod
-    def _is_merge_in_git(context: ValidationContext) -> bool:
-        """Whether git itself says the commit under test is a merge.
-
-        An existing commit is a merge when it has more than one parent. A
-        commit-msg hook runs before the commit exists, so there it is git's
-        own message file while a merge is under way. Piped text names no
-        commit, so only its subject can say.
-        """
-        if context.stdin_text is not None:
-            return False
-        if context.commit_file:
-            return is_pending_merge_message(context.commit_file)
-        return is_merge_commit(context.rev or "HEAD")
-
     def _is_revert_commit_allowed(self, message: str) -> bool:
         """Check if revert commits are allowed."""
         # Only the subjects git revert writes, 'Revert "..."' and, for the
@@ -2127,7 +2154,7 @@ class AiAttributionValidator(BaseValidator):
                 return ValidationResult.PASS
             verdict = self._judge_disclosure(message, report, accepted, pattern)
             if verdict is ValidationResult.PASS and self._owes_disclosure(
-                message, report, context.not_a_commit
+                message, report, context
             ):
                 return self._fail_undeclared(accepted, message.split("\n", 1)[0])
             return verdict
@@ -2136,20 +2163,26 @@ class AiAttributionValidator(BaseValidator):
         return self._judge_person_role(message, report, accepted, pattern)
 
     def _owes_disclosure(
-        self, message: str, report: ai_policy.AiPolicyReport, not_a_commit: bool
+        self,
+        message: str,
+        report: ai_policy.AiPolicyReport,
+        context: ValidationContext,
     ) -> bool:
         """Whether ``ai_attribution = "require"`` finds this commit silent.
 
         A pull request title or description is no commit, and a merge,
         revert or fixup commit is one git wrote: none of them is asked.
         """
-        if not self.rule.required or not_a_commit or report.declared:
+        if not self.rule.required or context.not_a_commit or report.declared:
             return False
         subject = message.split("\n", 1)[0]
         return not (
             is_merge_subject(subject)
             or is_revert_subject(subject)
             or is_autosquash_subject(subject)
+            or self._is_host_sync_merge(subject, context)
+            # A squash can carry this subject too, and is asked.
+            or (is_host_pr_message(subject) and self._is_merge_in_git(context))
         )
 
     def _fail_undeclared(self, accepted: list[str], subject: str) -> ValidationResult:

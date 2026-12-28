@@ -189,6 +189,7 @@ def get_branch_name() -> str:
     when none names one.
 
     :returns: A `str` describing the current branch name.
+    :raises ValueError: when the name is not valid UTF-8.
     """
     try:
         # Git 2.22 and above supports `git branch --show-current`
@@ -196,6 +197,11 @@ def get_branch_name() -> str:
         branch_name = cmd_output(commands)
     except CalledProcessError:
         branch_name = ""
+
+    # The name is given back to git, and one with a replaced character could
+    # be the name of another branch.
+    if "\ufffd" in branch_name:
+        raise ValueError(f"the branch name {branch_name.strip()!r} is not valid UTF-8")
 
     if not branch_name:
         branch_name = _ci_branch_name() or "HEAD"
@@ -803,19 +809,20 @@ def is_merge_commit(rev: str = "HEAD") -> bool:
 
     That is what makes a commit a merge, whatever its message says: a merge
     whose message was reworded to ``feat: bring in the parser`` still has
-    two parents. A commit whose parents a shallow clone did not fetch lists
-    none, so it reads as no merge, and the subject is all there is to go on.
+    two parents. The commit itself is read, as it names its parents even
+    where a shallow clone stops and the history commands list none.
 
     :param rev: Revision of the commit, ``HEAD`` by default.
     :returns: `True` for a merge commit; `False` for any other commit, and
         when the revision does not resolve or git cannot run.
     """
     try:
-        lineage = _git_stdout("rev-list", "--parents", "-n", "1", rev)
+        commit = _git_stdout("cat-file", "commit", rev)
     except OSError:
         return False
-    # "<sha> <parent> <parent>..."
-    return lineage is not None and len(lineage.split()) > 2
+    # One "parent <sha>" line each, in the headers before the first blank line.
+    headers = (commit or "").partition("\n\n")[0].split("\n")
+    return sum(line.startswith("parent ") for line in headers) > 1
 
 
 def _git_path(name: str) -> str | None:
@@ -1091,8 +1098,14 @@ def cmd_output(commands: list) -> str:
 
     :returns: Get `str` output.
     """
+    # Git takes an author name or a message in any bytes; a strict decode
+    # raised on one that is not UTF-8, and nothing was checked.
     result = subprocess.run(
-        commands, capture_output=True, check=False, encoding="utf-8"
+        commands,
+        capture_output=True,
+        check=False,
+        encoding="utf-8",
+        errors="replace",
     )
     if result.returncode == 0 and result.stdout is not None:
         return result.stdout
