@@ -25,6 +25,7 @@ from commit_check import (
     GIT_MERGE_SUBJECT_PATTERN,
     GIT_REVERT_SUBJECT_PATTERN,
     HOST_PR_SUBJECT_PATTERN,
+    HOST_SYNC_SUBJECT_PATTERN,
     ai_policy,
 )
 from commit_check.agent_config import MAX_FILE_SIZE as MAX_AGENT_FILE_SIZE
@@ -89,6 +90,7 @@ from commit_check.util import (
 _GIT_MERGE_SUBJECT = re.compile(GIT_MERGE_SUBJECT_PATTERN)
 _GIT_REVERT_SUBJECT = re.compile(GIT_REVERT_SUBJECT_PATTERN)
 _HOST_PR_SUBJECT = re.compile(HOST_PR_SUBJECT_PATTERN)
+_HOST_SYNC_SUBJECT = re.compile(HOST_SYNC_SUBJECT_PATTERN)
 _BITBUCKET_PR_PREFIX = re.compile(BITBUCKET_PR_PREFIX_PATTERN)
 
 
@@ -424,6 +426,32 @@ class BaseValidator(ABC):
             body = get_commit_info("b")
         return f"{subject}\n\n{body}".strip()
 
+    @staticmethod
+    def _is_merge_in_git(context: ValidationContext) -> bool:
+        """Whether git itself says the commit under test is a merge.
+
+        An existing commit is a merge when it has more than one parent. A
+        commit-msg hook runs before the commit exists, so there it is git's
+        own message file while a merge is under way. Piped text names no
+        commit, so only its subject can say.
+        """
+        if context.stdin_text is not None:
+            return False
+        if context.commit_file:
+            return is_pending_merge_message(context.commit_file)
+        return is_merge_commit(context.rev or "HEAD")
+
+    @classmethod
+    def _is_host_sync_merge(cls, subject: str, context: ValidationContext) -> bool:
+        """Whether a host wrote *subject* to sync a pull request with its target.
+
+        "Merged main into feature/x" could be the author's as well, so git has
+        to say that the commit is a merge. It is only asked about that subject.
+        """
+        return _HOST_SYNC_SUBJECT.match(subject) is not None and cls._is_merge_in_git(
+            context
+        )
+
     def _author_in_ignore_list(
         self,
         context: ValidationContext,
@@ -614,6 +642,10 @@ class CommitMessageValidator(BaseValidator):
         if self.rule.regex and re.match(self.rule.regex, message):
             return ValidationResult.PASS
 
+        # A team's own message_pattern exempts no merge, and not this one.
+        if self.rule.enforces_spec and self._is_host_sync_merge(message, context):
+            return ValidationResult.PASS
+
         if self._opens_a_copilot_pull_request(message, context):
             return ValidationResult.SKIP
 
@@ -653,7 +685,7 @@ class SubjectValidator(BaseValidator):
         prefix = _BITBUCKET_PR_PREFIX.match(subject)
         # The body is read only for a Data Center subject, which needs it.
         message = self._get_commit_message(context) if prefix else subject
-        if is_host_pr_message(message):
+        if is_host_pr_message(message) or self._is_host_sync_merge(subject, context):
             return ValidationResult.SKIP
         if prefix:
             # A squash: the title is the author's, "Pull request #N: " is not.
@@ -1676,7 +1708,11 @@ class BodyLineLengthValidator(BaseValidator):
         # host the body of a pull request it merges or squashes (its commits).
         # Asked about the subject alone, so a Data Center squash counts too.
         subject = message.split("\n", 1)[0]
-        if is_merge_subject(subject) or is_host_pr_message(subject):
+        if (
+            is_merge_subject(subject)
+            or is_host_pr_message(subject)
+            or self._is_host_sync_merge(subject, context)
+        ):
             return ValidationResult.SKIP
 
         limit = self.rule.value
@@ -1931,21 +1967,6 @@ class CommitTypeValidator(BaseValidator):
         # A message can be reworded; the parents cannot. A merge whose
         # message reads "feat: bring in the parser" is still a merge.
         return not (context is not None and self._is_merge_in_git(context))
-
-    @staticmethod
-    def _is_merge_in_git(context: ValidationContext) -> bool:
-        """Whether git itself says the commit under test is a merge.
-
-        An existing commit is a merge when it has more than one parent. A
-        commit-msg hook runs before the commit exists, so there it is git's
-        own message file while a merge is under way. Piped text names no
-        commit, so only its subject can say.
-        """
-        if context.stdin_text is not None:
-            return False
-        if context.commit_file:
-            return is_pending_merge_message(context.commit_file)
-        return is_merge_commit(context.rev or "HEAD")
 
     def _is_revert_commit_allowed(self, message: str) -> bool:
         """Check if revert commits are allowed."""

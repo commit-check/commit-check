@@ -5004,6 +5004,43 @@ class TestHostPullRequestSubjects:
         git("commit", "-q", "--allow-empty", "-m", subject, "-m", _DC_SQUASH_BODY)
         assert "message" in _failed_codes()
 
+    def test_a_sync_with_the_target_is_exempt_only_as_a_merge(
+        self, tmp_path, monkeypatch
+    ):
+        """An author can write "Merged x into y" too, so the parents decide."""
+        git = _diverged_topic_repo(tmp_path)
+        monkeypatch.chdir(tmp_path)
+        subject = f"Merged main into feature/{'x' * 90}"
+        body = "a conflict " * 5
+        judged = [
+            "body_max_line_length",
+            "message",
+            "subject_imperative",
+            "subject_max_length",
+        ]
+
+        git("merge", "-q", "--no-ff", "-m", subject, "-m", body, "topic")
+        assert _failed_codes() == []
+        assert _merge_verdict(False) == ValidationResult.FAIL
+        # Piped text names no commit, so nothing says it is a merge.
+        assert sorted(_failed_codes(f"{subject}\n\n{body}")) == judged
+
+        git("commit", "-q", "--allow-empty", "-m", subject, "-m", body)
+        assert sorted(_failed_codes()) == judged
+
+    def test_a_custom_pattern_still_judges_a_sync_merge(self, tmp_path, monkeypatch):
+        git = _diverged_topic_repo(tmp_path)
+        monkeypatch.chdir(tmp_path)
+        git("merge", "-q", "--no-ff", "-m", "Merged main into feature/x", "topic")
+        config = get_default_config()
+        config["commit"]["message_pattern"] = r"^PROJ-\d+: "
+        rules = RuleBuilder(config).build_all_rules()
+        validator = CommitMessageValidator(
+            next(rule for rule in rules if rule.check == "message")
+        )
+        validator._suppress_output = True
+        assert validator.validate(ValidationContext()) == ValidationResult.FAIL
+
     @pytest.mark.parametrize(
         "subject",
         [
