@@ -1091,8 +1091,14 @@ def cmd_output(commands: list) -> str:
 
     :returns: Get `str` output.
     """
+    # Git takes an author name or a message in any bytes; a strict decode
+    # raised on one that is not UTF-8, and nothing was checked.
     result = subprocess.run(
-        commands, capture_output=True, check=False, encoding="utf-8"
+        commands,
+        capture_output=True,
+        check=False,
+        encoding="utf-8",
+        errors="replace",
     )
     if result.returncode == 0 and result.stdout is not None:
         return result.stdout
