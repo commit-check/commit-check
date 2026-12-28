@@ -917,6 +917,7 @@ def get_commit_info(format_string: str, sha: str = "HEAD") -> str:
         commands = [
             "git",
             "log",
+            "--no-show-signature",
             "-n",
             "1",
             f"--pretty=format:%{format_string}",

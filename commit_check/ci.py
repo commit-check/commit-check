@@ -169,7 +169,14 @@ def find_request(env: Mapping[str, str]) -> Request | None:
 
 def subject_of(rev: str) -> str:
     """The commit's subject line, safe to print: it is text anyone can write."""
-    subject = git("log", "-1", "--format=%s", "--end-of-options", rev).stdout.strip()
+    subject = git(
+        "log",
+        "-1",
+        "--no-show-signature",
+        "--format=%s",
+        "--end-of-options",
+        rev,
+    ).stdout.strip()
     return "".join(char if char.isprintable() else "?" for char in subject)
 
 

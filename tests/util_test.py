@@ -613,6 +613,7 @@ class TestUtil:
             assert m_cmd_output.call_args[0][0] == [
                 "git",
                 "log",
+                "--no-show-signature",
                 "-n",
                 "1",
                 f"--pretty=format:%{format_string}",
@@ -649,6 +650,7 @@ class TestUtil:
             assert m_cmd_output.call_args[0][0] == [
                 "git",
                 "log",
+                "--no-show-signature",
                 "-n",
                 "1",
                 f"--pretty=format:%{format_string}",
