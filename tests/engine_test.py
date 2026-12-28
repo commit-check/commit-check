@@ -4953,6 +4953,27 @@ class TestHostPullRequestSubjects:
             f"Pull request #12: removed the trigger\n\n{_DC_SQUASH_BODY}"
         ) == ["message", "subject_capitalized", "subject_imperative"]
 
+    @pytest.mark.parametrize(
+        "suffix, left_out",
+        [("", '"Pull request #12:"'), (" (#3)", '"Pull request #12:" and "(#3)"')],
+    )
+    def test_the_length_names_what_it_leaves_out(self, suffix, left_out):
+        """The report quotes the whole subject, so it says why the count is
+        lower than that line's length."""
+        validator = SubjectLengthValidator(
+            ValidationRule(check="subject_max_length", value=10)
+        )
+        validator._suppress_output = True
+        subject = f"Pull request #12: Drop the cache{suffix}"
+        validator.validate(
+            ValidationContext(stdin_text=f"{subject}\n\n{_DC_SQUASH_BODY}")
+        )
+        assert validator._last_failure["value"] == subject
+        assert validator._last_failure["error"] == (
+            f"Subject is 14 characters, not counting {left_out}; "
+            "it must be at most 10 characters"
+        )
+
     def test_data_center_squash_of_a_revert_passes(self):
         message = f'Pull request #12: Revert "feat: x"\n\n{_DC_SQUASH_BODY}'
         assert "message" not in _failed_codes(message)
