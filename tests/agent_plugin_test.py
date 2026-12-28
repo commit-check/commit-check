@@ -131,7 +131,10 @@ class TestSessionStart:
     def test_a_subfolder_has_the_policy_of_its_repository(self, agent):
         agent.repo = agent.repo / "src"
         agent.repo.mkdir()
-        assert "at most 60 characters" in agent.start()
+        text = agent.start()
+        assert "at most 60 characters" in text
+        # An agent told only the name would look for it in the subfolder.
+        assert "/repo/cchk.toml" in text
 
     def test_without_the_cli_the_agent_is_pointed_to_the_policy(self, agent, tmp_path):
         """Nothing can be checked, but the agent can still read the rules."""
@@ -146,6 +149,25 @@ class TestSessionStart:
         assert "pipx install commit-check" in text
         agent.commit("whatever this is")
         assert agent.ran_a_command() is None
+
+    def test_a_cli_too_old_to_list_the_rules_is_to_be_upgraded(self, agent, tmp_path):
+        """It is installed, so telling how to install it would not help."""
+        if os.name == "nt":
+            pytest.skip("the stand-in is a shell script")
+        old = tmp_path / "bin" / "commit-check"
+        old.parent.mkdir()
+        old.write_text("#!/bin/sh\necho 'usage: commit-check' >&2; exit 2\n")
+        old.chmod(0o755)
+        agent.path = os.pathsep.join([str(old.parent), agent.path])
+        text = agent.start()
+        assert "upgrade" in text
+        assert "pipx install" not in text
+
+    def test_a_parent_policy_that_is_missing_is_reported(self, agent):
+        (agent.repo / "cchk.toml").write_text(
+            'inherit_from = "gone.toml"\n', encoding="utf-8"
+        )
+        assert "gone.toml" in agent.start()
 
     def test_a_broken_policy_is_reported(self, agent):
         (agent.repo / "cchk.toml").write_text("[commit\n", encoding="utf-8")
@@ -192,6 +214,53 @@ class TestPostToolUse:
         assert "Someone else's commit" in agent.git("log", "-1", "--format=%s")
         assert agent.ran_a_command() is None
 
+    def test_rebasing_a_branch_does_not_make_its_commits_the_agents(
+        self, agent, monkeypatch
+    ):
+        with monkeypatch.context() as earlier:
+            for who in ("AUTHOR", "COMMITTER"):
+                earlier.setenv(f"GIT_{who}_DATE", "2026-01-01T00:00:00Z")
+            agent.git("switch", "-q", "-c", "feature/parser")
+            agent.commit("The user's own commit")
+            agent.git("switch", "-q", "main")
+            agent.commit("feat: add a lexer")
+            agent.git("switch", "-q", "feature/parser")
+        agent.start()
+        agent.commit("Added a parser")
+        agent.git("rebase", "-q", "main")
+        text = agent.ran_a_command()
+        assert "Added a parser" in text
+        assert "The user's own commit" not in text
+        agent.git("switch", "-q", "main")
+        agent.git("cherry-pick", "--allow-empty", "feature/parser~1")
+        assert agent.ran_a_command() is None
+
+    def test_a_commit_is_followed_through_a_pull_that_rebases(self, agent, tmp_path):
+        upstream = tmp_path / "upstream.git"
+        agent.commit("feat: add a lexer")
+        agent.git("clone", "-q", "--bare", ".", str(upstream))
+        agent.git("remote", "add", "origin", str(upstream))
+        agent.git("reset", "-q", "--hard", "HEAD~1")
+        agent.start()
+        agent.commit("Added a parser")
+        assert agent.ran_a_command()
+        agent.git("pull", "-q", "--rebase", "origin", "main")
+        assert "Added a parser" in agent.stop()
+
+    def test_a_commit_on_another_branch_says_where_it_is(self, agent):
+        """An amend would rewrite whatever is checked out instead."""
+        agent.start()
+        agent.git("switch", "-q", "-c", "feature/parser")
+        agent.commit("Added a parser")
+        agent.git("switch", "-q", "main")
+        assert "It is on feature/parser" in agent.ran_a_command()
+
+    @pytest.mark.parametrize("character", ["\x0c", "\x85", "\u2028"])
+    def test_an_odd_character_in_a_subject_is_no_line_break(self, agent, character):
+        agent.start()
+        agent.commit(f"Added{character}a parser")
+        assert "CC001" in agent.ran_a_command()
+
     def test_a_pushed_commit_is_not_to_be_rewritten_unasked(self, agent, tmp_path):
         upstream = tmp_path / "upstream.git"
         agent.git("clone", "-q", "--bare", ".", str(upstream))
@@ -220,8 +289,60 @@ class TestPostToolUse:
         agent.commit("feat: add a lexer")
         assert agent.ran_a_command() is None
 
+    def test_every_commit_is_judged_however_many_come_at_once(self, agent):
+        agent.start()
+        agent.git("switch", "-q", "-c", "feature/parser")
+        for n in range(12):
+            agent.commit("feat: add a parser" if 0 < n < 11 else f"Added {n}")
+        assert "Added 0" in agent.ran_a_command()
+        assert "Added 11" in agent.ran_a_command()
+
+    def test_a_check_that_could_not_run_is_made_later(self, agent, tmp_path):
+        if os.name == "nt":
+            pytest.skip("the stand-in is a shell script")
+        agent.start()
+        agent.git("switch", "-q", "-c", "nonsense")
+        agent.commit("Added a parser")
+        agent.commit("Added a lexer")
+        broken = tmp_path / "bin" / "commit-check"
+        broken.parent.mkdir()
+        runs = tmp_path / "runs"
+        broken.write_text(f"#!/bin/sh\necho >> '{runs}'\nexit 1\n")
+        broken.chmod(0o755)
+        path = agent.path
+        agent.path = os.pathsep.join([str(broken.parent), path])
+        assert agent.ran_a_command() is None
+        # Every command would wait for it when it is the network that is gone.
+        assert agent.ran_a_command() is None
+        assert len(runs.read_text().splitlines()) == 1
+        agent.commit("Added a printer")
+        assert agent.ran_a_command() is None
+        assert agent.ran_a_command() is None
+        assert len(runs.read_text().splitlines()) == 2
+        assert agent.stop() is None
+        agent.path = path
+        text = agent.stop()
+        assert "CC001" in text
+        assert "CC201" in text
+
 
 class TestStop:
+    def test_a_bad_branch_no_tool_call_reported_is_found(self, agent):
+        agent.start()
+        agent.git("switch", "-q", "-c", "nonsense")
+        agent.commit("feat: add a parser")
+        assert "CC201" in agent.stop()
+        assert agent.stop() is None
+
+    def test_a_commit_the_policy_has_come_to_allow_is_let_go(self, agent):
+        agent.start()
+        agent.commit("Added a parser")
+        agent.ran_a_command()
+        (agent.repo / "cchk.toml").write_text(
+            "[commit]\nconventional_commits = false\n", encoding="utf-8"
+        )
+        assert agent.stop() is None
+
     def test_an_agent_that_leaves_a_bad_commit_is_asked_once(self, agent):
         agent.start()
         sha = agent.commit("Added a parser")

@@ -192,7 +192,7 @@ The failing entry of its `checks` array, shortened:
 }
 ```
 
-- **Agent plugin:** gives the agent your rules when a session starts, checks each commit it makes, and asks it to correct one that fails. It includes the skill below and does nothing in a repository without a config file.
+- **Agent plugin:** gives the agent your rules when a session starts, checks each commit it makes, and asks it to correct one that fails. It includes the skill below, needs `python3`, and does nothing in a repository without a config file.
 
   ```bash
   claude plugin marketplace add commit-check/commit-check
