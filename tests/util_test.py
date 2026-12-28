@@ -684,6 +684,11 @@ class TestUtil:
             assert m_subprocess_run.call_count == 1
             assert retval == "ok"
 
+        def test_bytes_that_are_not_utf8_are_replaced(self):
+            """Git stores an author name or a message in any bytes."""
+            write = "import sys; sys.stdout.buffer.write(b'Jos\\xe9')"
+            assert cmd_output([sys.executable, "-c", write]) == "Jos\ufffd"
+
         @pytest.mark.benchmark
         @pytest.mark.parametrize(
             "returncode, stdout, stderr",
@@ -709,6 +714,7 @@ class TestUtil:
                 "capture_output": True,
                 "check": False,
                 "encoding": "utf-8",
+                "errors": "replace",
             }
 
         @pytest.mark.benchmark
@@ -738,6 +744,7 @@ class TestUtil:
                 "capture_output": True,
                 "check": False,
                 "encoding": "utf-8",
+                "errors": "replace",
             }
 
     class TestPrintErrorMessage:
@@ -1295,6 +1302,14 @@ class TestCiSourceCommit:
         clean = dict.fromkeys(self.NAMES, "")
         with patch.dict(os.environ, {**clean, **env}):
             assert ci_source_commit() == expected
+
+
+def test_a_branch_name_is_never_read_as_another_one(tmp_path, monkeypatch):
+    _init_git_repo(tmp_path)
+    (tmp_path / ".git" / "HEAD").write_bytes(b"ref: refs/heads/topic\xff\n")
+    monkeypatch.chdir(tmp_path)
+    with pytest.raises(ValueError, match="not valid UTF-8"):
+        get_branch_name()
 
 
 class TestCommitsBetween:

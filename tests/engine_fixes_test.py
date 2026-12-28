@@ -271,6 +271,35 @@ class TestBuiltRulesCarryAllowedTypes:
         assert out.fix == ""
 
 
+class TestDamagedTextIsNoFix:
+    """U+FFFD stands for bytes git gave that are not UTF-8: not to be written back."""
+
+    def test_a_sign_off_of_an_unreadable_name(self):
+        rule = ValidationRule(
+            check="require_signed_off_by",
+            regex=r"Signed-off-by:",
+            error="No sign-off",
+            suggest="Use --signoff",
+        )
+        with patch(
+            "commit_check.engine.get_git_user_identity",
+            return_value=("Jos\ufffd", "jose@corp.io"),
+        ):
+            out = failed([rule], stdin_text="feat: add x")
+        assert (out.fix, out.suggest) == ("", "Use --signoff")
+
+    def test_a_branch_name_that_is_not_utf8(self):
+        rule = ValidationRule(
+            check="branch",
+            regex=r"^feature/.+",
+            allowed=["feature"],
+            error="Bad branch",
+            suggest="Use type/description",
+        )
+        out = failed([rule], stdin_text="featurre/x\ufffd")
+        assert (out.fix, out.suggest) == ("", "Use type/description")
+
+
 class TestWarnSeverityInTheEngine:
     """A rule listed under ``warn`` is reported like a failure and counted like a pass."""
 

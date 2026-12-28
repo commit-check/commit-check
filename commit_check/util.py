@@ -189,6 +189,7 @@ def get_branch_name() -> str:
     when none names one.
 
     :returns: A `str` describing the current branch name.
+    :raises ValueError: when the name is not valid UTF-8.
     """
     try:
         # Git 2.22 and above supports `git branch --show-current`
@@ -196,6 +197,11 @@ def get_branch_name() -> str:
         branch_name = cmd_output(commands)
     except CalledProcessError:
         branch_name = ""
+
+    # The name is given back to git, and one with a replaced character could
+    # be the name of another branch.
+    if "\ufffd" in branch_name:
+        raise ValueError(f"the branch name {branch_name.strip()!r} is not valid UTF-8")
 
     if not branch_name:
         branch_name = _ci_branch_name() or "HEAD"
@@ -1091,8 +1097,14 @@ def cmd_output(commands: list) -> str:
 
     :returns: Get `str` output.
     """
+    # Git takes an author name or a message in any bytes; a strict decode
+    # raised on one that is not UTF-8, and nothing was checked.
     result = subprocess.run(
-        commands, capture_output=True, check=False, encoding="utf-8"
+        commands,
+        capture_output=True,
+        check=False,
+        encoding="utf-8",
+        errors="replace",
     )
     if result.returncode == 0 and result.stdout is not None:
         return result.stdout
