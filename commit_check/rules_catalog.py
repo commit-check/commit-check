@@ -171,14 +171,14 @@ COMMIT_RULES = [
         # so a name typed in decomposed form (macOS does this) still counts
         # as letters. The alternative admits bracketed bot accounts.
         regex=r"^[^\W\d_][\w ,.'\-\u0300-\u036F]*$|.*(\[bot])",
-        error="The committer name seems invalid",
+        error="The author name seems invalid",
         suggest="git config user.name 'Your Name'",
     ),
     RuleCatalogEntry(
         rule_id="CC102",
         check="author_email",
         regex=DEFAULT_AUTHOR_EMAIL_PATTERN,
-        error="The committer's email seems invalid",
+        error="The author's email seems invalid",
         suggest="Set your own address with git config user.email",
     ),
     RuleCatalogEntry(
