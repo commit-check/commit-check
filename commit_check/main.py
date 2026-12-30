@@ -829,6 +829,12 @@ def _fixed_message(
         # commit keeps its author the one a sign-off is written for.
         context = replace(context, rev=context.rev or "HEAD")
     message = BaseValidator._get_commit_message(context)
+    if context.stdin_text is None and context.rev is not None:
+        # git joins the lines above the first blank one into the subject. Where
+        # there are several, that is not the text the author wrote.
+        written = get_commit_info("B", context.rev).strip()
+        if written.split("\n", 1)[0].rstrip() != message.split("\n", 1)[0]:
+            return ""
     text_engine = ValidationEngine([r for r in engine.rules if r.check in checks])
     return _corrected_message(message, text_engine, context)[0]
 

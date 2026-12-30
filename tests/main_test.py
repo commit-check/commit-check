@@ -662,6 +662,18 @@ class TestRevRange:
             "fix: a\n\nSigned-off-by: Ada Lovelace <ada@company.com>"
         )
 
+    @pytest.mark.parametrize("rev", ["HEAD", "HEAD~1..HEAD"])
+    def test_json_does_not_join_the_lines_under_a_subject(
+        self, branch, monkeypatch, capsys, rev
+    ):
+        """git reads them as one long subject, which nobody wrote."""
+        self._commit("Fix: a\n- drop the cache\n- add a test")
+        flags = ["-m", "--format", "json", "--rev", rev]
+        assert self._run(monkeypatch, *flags) == 1
+        report = json.loads(capsys.readouterr().out)
+        report = report["commits"][0] if ".." in rev else report
+        assert report["fixed_message"] == ""
+
     @pytest.mark.parametrize("rev", ["HEAD", "main..HEAD"])
     def test_json_has_no_fix_for_a_merge_that_is_not_allowed(
         self, branch, monkeypatch, capsys, rev
