@@ -985,6 +985,42 @@ def _comment_char(lines: list[str]) -> str:
     return last[0] if last[:1] in _AUTO_COMMENT_CHARS else "#"
 
 
+def _git_keeps_comment_lines(lines: list[str], comment: str) -> bool:
+    """Whether git will store the lines that start with the comment character.
+
+    git drops them under the ``strip`` cleanup only, which is its default
+    when the message goes through the editor. A message given with ``-m`` or
+    ``-F``, or reused by ``--amend --no-edit``, is cleaned of whitespace
+    alone, so ``git commit -m "#42 fix the parser"`` records that subject.
+    ``commit.cleanup`` names another mode for both cases; a ``--cleanup``
+    option on the command line cannot be seen from a hook.
+
+    git sets ``GIT_EDITOR=:`` for the hooks when it opens no editor. Someone
+    can set the same value to skip the editor, and git then strips as usual:
+    that file ends with the comment block git wrote for the editor, whose
+    lines have a space, a tab or nothing after the comment character.
+
+    A message of comment lines alone is kept when its first line is one of
+    them: git stores a message given that way, having removed the blank
+    lines before it. The block git wrote for the editor starts with a blank
+    line, and left alone it is an empty message.
+    """
+    cleanup = get_git_config_value("commit.cleanup")
+    if cleanup == "strip":
+        return False
+    if cleanup in ("whitespace", "verbatim", "scissors"):
+        return True
+    if os.environ.get("GIT_EDITOR") != ":":
+        return False
+    written = [line for line in lines if line.strip()]
+    if all(line.startswith(comment) for line in written):
+        return bool(lines[0].strip())
+    last = written[-1]
+    if not last.startswith(comment):
+        return True
+    return last[len(comment) :][:1] not in ("", " ", "\t")
+
+
 def split_message_comments(text: str) -> tuple[str, str]:
     """Split a commit message file into the message git will store and the rest.
 
@@ -992,11 +1028,12 @@ def split_message_comments(text: str) -> tuple[str, str]:
     still holds the comment block written for the editor and, under ``git
     commit -v``, a scissors line followed by the whole diff. Checking that as
     the message lets a comment satisfy ``require_body`` and a sign-off in the
-    diff satisfy ``require_signed_off_by``. The message is what git's default
-    cleanup leaves: everything from the scissors line on goes, every line
-    that starts with the comment character goes, and so do the blank lines
-    left at the end. The rest is those comment lines and the scissors block,
-    in order, for a caller that writes the file back.
+    diff satisfy ``require_signed_off_by``. The message is what git's cleanup
+    leaves: everything from the scissors line on goes, every line that
+    starts with the comment character goes when git will drop it (see
+    :func:`_git_keeps_comment_lines`), and so do the blank lines left at the
+    end. The rest is those comment lines and the scissors block, in order,
+    for a caller that writes the file back.
     """
     lines = text.split("\n")
     if lines[-1] == "":
@@ -1016,11 +1053,16 @@ def split_message_comments(text: str) -> tuple[str, str]:
     if scissors in lines:
         cut = lines.index(scissors)
         lines, tail = lines[:cut], lines[cut:]
-    kept = [line for line in lines if not line.startswith(comment)]
+    dropped: list[str] = []
+    kept = lines
+    if any(line.startswith(comment) for line in lines) and (
+        not _git_keeps_comment_lines(lines, comment)
+    ):
+        kept = [line for line in lines if not line.startswith(comment)]
+        dropped = [line for line in lines if line.startswith(comment)]
     while kept and not kept[-1].strip():
         kept.pop()
-    rest = [line for line in lines if line.startswith(comment)] + tail
-    return "\n".join(kept), "".join(f"{line}\n" for line in rest)
+    return "\n".join(kept), "".join(f"{line}\n" for line in dropped + tail)
 
 
 def read_commit_message_file(path: str) -> str:

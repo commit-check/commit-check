@@ -101,6 +101,36 @@ class TestIntegration:
         monkeypatch.setattr(sys, "argv", ["commit-check", "--message"])
         assert main() == 0
 
+    def test_a_subject_typed_with_m_is_checked_though_it_starts_with_a_hash(
+        self,
+        repo: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ):
+        """git commit -m "#42 ..." records that subject, so the hook judges it."""
+        message = repo / ".git" / "COMMIT_EDITMSG"
+        message.write_text("#42 whatever i want\n")
+        # What git sets for the hooks of a commit that opens no editor.
+        monkeypatch.setenv("GIT_EDITOR", ":")
+        monkeypatch.setattr(sys, "argv", ["commit-check", "--message", str(message)])
+
+        assert main() == 1
+        assert "CC001 message failed: #42 whatever i want" in capsys.readouterr().out
+
+    def test_a_paragraph_typed_with_m_is_the_body_though_it_starts_with_a_hash(
+        self,
+        repo: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ):
+        """git commit -m "feat: add x" -m "#123 ..." records a body."""
+        (repo / "cchk.toml").write_text("[commit]\nrequire_body = true\n")
+        message = repo / ".git" / "COMMIT_EDITMSG"
+        message.write_text("feat: add x\n\n#123 is the issue this closes\n")
+        monkeypatch.setenv("GIT_EDITOR", ":")
+        monkeypatch.setattr(sys, "argv", ["commit-check", "--message", str(message)])
+
+        assert main() == 0
+
     # ── branch validation ───────────────────────────────────────────────
 
     @pytest.mark.benchmark

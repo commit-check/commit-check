@@ -52,3 +52,14 @@ def _plain_git_identity(monkeypatch, tmp_path_factory):
         )
     monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(gitconfig))
     monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+
+
+@pytest.fixture(autouse=True)
+def _no_hook_environment(monkeypatch):
+    """Run every test as a command typed in a shell, not as a git hook.
+
+    git sets ``GIT_EDITOR=:`` for the hooks of a commit that opens no
+    editor, and a message file is read differently then. A test suite
+    started from a hook would inherit it.
+    """
+    monkeypatch.delenv("GIT_EDITOR", raising=False)

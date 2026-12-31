@@ -1474,6 +1474,101 @@ class TestSplitMessageComments:
         assert self._split(mocker, text, "auto")[0] == message
 
 
+class TestMessageCommentsGitKeeps:
+    """Lines git will store are checked, though they start with the comment character.
+
+    git drops comment lines only when the message went through the editor
+    (its default cleanup) or ``commit.cleanup`` says ``strip``. It tells the
+    hooks that no editor opens by setting ``GIT_EDITOR=:``.
+    """
+
+    TEMPLATE = (
+        "\n# Please enter the commit message for your changes. Lines starting\n"
+        "# with '#' will be ignored, and an empty message aborts the commit.\n"
+        "#\n# On branch main\n"
+    )
+
+    @staticmethod
+    def _split(mocker, monkeypatch, text, *, editor=None, cleanup=""):
+        config = {"core.commentChar": "", "commit.cleanup": cleanup}
+        mocker.patch(
+            "commit_check.util.get_git_config_value", side_effect=config.__getitem__
+        )
+        if editor is None:
+            monkeypatch.delenv("GIT_EDITOR", raising=False)
+        else:
+            monkeypatch.setenv("GIT_EDITOR", editor)
+        return split_message_comments(text)
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            # git commit -m "#42 whatever"
+            "#42 whatever\n",
+            # git commit -m "feat: add x" -m "#123 is the issue this closes"
+            "feat: add x\n\n#123 is the issue this closes\n",
+            "#42 fix the parser\n\nIt read one byte too far.\n",
+            # Nothing but comment lines: git stores them, or aborts the commit.
+            "# TODO write this later\n",
+        ],
+    )
+    def test_a_message_given_without_the_editor_is_kept_whole(
+        self, mocker, monkeypatch, text
+    ):
+        assert self._split(mocker, monkeypatch, text, editor=":") == (
+            text.rstrip("\n"),
+            "",
+        )
+
+    def test_the_comment_block_of_an_editor_named_colon_still_goes(
+        self, mocker, monkeypatch
+    ):
+        """``GIT_EDITOR=: git commit --amend`` opens that editor: git strips."""
+        text = "feat: x\n\n#5 is fixed\n" + self.TEMPLATE
+        message, rest = self._split(mocker, monkeypatch, text, editor=":")
+        assert message == "feat: x"
+        assert rest == "#5 is fixed\n" + self.TEMPLATE.lstrip("\n")
+
+    def test_the_untouched_template_of_an_editor_named_colon_is_an_empty_message(
+        self, mocker, monkeypatch
+    ):
+        """``GIT_EDITOR=: git commit --allow-empty-message`` stores no message."""
+        message, rest = self._split(mocker, monkeypatch, self.TEMPLATE, editor=":")
+        assert message == ""
+        assert rest == self.TEMPLATE.lstrip("\n")
+
+    def test_cleanup_strip_drops_them_without_the_editor_too(self, mocker, monkeypatch):
+        text = "feat: x\n\n#123 is fixed\n"
+        assert self._split(mocker, monkeypatch, text, editor=":", cleanup="strip") == (
+            "feat: x",
+            "#123 is fixed\n",
+        )
+
+    def test_the_editor_flow_drops_them_as_before(self, mocker, monkeypatch):
+        text = "feat: x\n\n#77 typed in the editor\n" + self.TEMPLATE
+        assert self._split(mocker, monkeypatch, text, editor="vim")[0] == "feat: x"
+
+    @pytest.mark.parametrize("cleanup", ["whitespace", "verbatim"])
+    def test_a_cleanup_mode_that_keeps_comments_keeps_them_all(
+        self, mocker, monkeypatch, cleanup
+    ):
+        text = "feat: x\n\n#77 typed in the editor\n\n# Lines starting with '#' will be kept\n"
+        assert self._split(mocker, monkeypatch, text, cleanup=cleanup) == (
+            text.rstrip("\n"),
+            "",
+        )
+
+    def test_cleanup_scissors_keeps_what_stands_above_the_line(
+        self, mocker, monkeypatch
+    ):
+        block = f"# {SCISSORS_LINE}\n# Do not modify or remove the line above.\n"
+        text = "feat: x\n\n#77 typed in the editor\n\n" + block
+        assert self._split(mocker, monkeypatch, text, cleanup="scissors") == (
+            "feat: x\n\n#77 typed in the editor",
+            block,
+        )
+
+
 class TestGetTagsAt:
     @staticmethod
     def _git_result(mocker, returncode, stdout):
