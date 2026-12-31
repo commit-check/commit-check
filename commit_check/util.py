@@ -998,9 +998,12 @@ def _git_keeps_comment_lines(lines: list[str], comment: str) -> bool:
     git sets ``GIT_EDITOR=:`` for the hooks when it opens no editor. Someone
     can set the same value to skip the editor, and git then strips as usual:
     that file ends with the comment block git wrote for the editor, whose
-    lines have a space, a tab or nothing after the comment character. A
-    message of comment lines alone is kept either way: git stores it, or
-    stops the commit for its empty message.
+    lines have a space, a tab or nothing after the comment character.
+
+    A message of comment lines alone is kept when its first line is one of
+    them: git stores a message given that way, having removed the blank
+    lines before it. The block git wrote for the editor starts with a blank
+    line, and left alone it is an empty message.
     """
     cleanup = get_git_config_value("commit.cleanup")
     if cleanup == "strip":
@@ -1011,7 +1014,7 @@ def _git_keeps_comment_lines(lines: list[str], comment: str) -> bool:
         return False
     written = [line for line in lines if line.strip()]
     if all(line.startswith(comment) for line in written):
-        return True
+        return bool(lines[0].strip())
     last = written[-1]
     if not last.startswith(comment):
         return True

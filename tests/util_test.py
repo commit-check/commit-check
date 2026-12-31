@@ -1529,6 +1529,14 @@ class TestMessageCommentsGitKeeps:
         assert message == "feat: x"
         assert rest == "#5 is fixed\n" + self.TEMPLATE.lstrip("\n")
 
+    def test_the_untouched_template_of_an_editor_named_colon_is_an_empty_message(
+        self, mocker, monkeypatch
+    ):
+        """``GIT_EDITOR=: git commit --allow-empty-message`` stores no message."""
+        message, rest = self._split(mocker, monkeypatch, self.TEMPLATE, editor=":")
+        assert message == ""
+        assert rest == self.TEMPLATE.lstrip("\n")
+
     def test_cleanup_strip_drops_them_without_the_editor_too(self, mocker, monkeypatch):
         text = "feat: x\n\n#123 is fixed\n"
         assert self._split(mocker, monkeypatch, text, editor=":", cleanup="strip") == (
