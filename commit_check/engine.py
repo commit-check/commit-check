@@ -956,8 +956,6 @@ class AuthorValidator(BaseValidator):
         author_value = self._get_author_value(context, has_head)
         if author_value is None:
             return ValidationResult.SKIP
-        if not author_value:
-            return ValidationResult.PASS
 
         self._checked_value = author_value
 
@@ -1001,9 +999,14 @@ class AuthorValidator(BaseValidator):
         config_key = git_config_map.get(self.rule.check, "")
         if config_key:
             field = config_key.split(".")[1]
-            from_env = os.environ.get(f"GIT_AUTHOR_{field.upper()}", "").strip()
-            if from_env:
-                return from_env
+            from_env = os.environ.get(f"GIT_AUTHOR_{field.upper()}")
+            if from_env is not None:
+                from_env = from_env.strip()
+                # git records an empty GIT_AUTHOR_EMAIL as it stands, and that
+                # is what its hooks see for ``git commit --author="Name <>"``.
+                # An empty GIT_AUTHOR_NAME it refuses, so that names nobody.
+                if from_env or field == "email":
+                    return from_env
             for key in (f"author.{field}", config_key):
                 config_value = get_git_config_value(key)
                 if config_value:
@@ -1022,14 +1025,22 @@ class AuthorValidator(BaseValidator):
 
     def _validate_author(self, author_value: str) -> ValidationResult:
         """Validate author against rule constraints."""
+        # A commit can be recorded with no email, and an imported one with no
+        # name. The rule judges that like any other value, and the report
+        # says so, there being nothing to quote.
+        error = None
+        if not author_value:
+            what = "name" if self.rule.check == "author_name" else "email"
+            error = f"The author {what} is empty"
+
         if self.rule.regex:
             if re.match(self.rule.regex, author_value):
                 return ValidationResult.PASS
-            self._print_failure(author_value)
+            self._print_failure(author_value, error=error)
             return ValidationResult.FAIL
 
         if self.rule.allowed and author_value not in self.rule.allowed:
-            self._print_failure(author_value)
+            self._print_failure(author_value, error=error)
             return ValidationResult.FAIL
 
         if self.rule.ignored and author_value in self.rule.ignored:

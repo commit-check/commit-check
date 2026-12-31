@@ -223,6 +223,73 @@ class TestIntegration:
         assert main() == 1
         assert "CC101 author-name failed: claude" in capsys.readouterr().out
 
+    def test_an_empty_author_email_fails(
+        self,
+        repo: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ):
+        """A commit recorded with no author email does not pass CC102."""
+        _git(
+            "commit",
+            "--allow-empty",
+            "--author=Jo Doe <>",
+            "-m",
+            "feat: add x",
+            cwd=repo,
+        )
+        assert _git("log", "-1", "--format=%ae", cwd=repo).stdout.strip() == ""
+        monkeypatch.setattr(
+            sys, "argv", ["commit-check", "--author-email", "--rev", "HEAD"]
+        )
+
+        assert main() == 1
+        out = capsys.readouterr().out
+        assert "CC102 author-email failed" in out
+        assert "The author email is empty" in out
+
+    def test_an_empty_author_email_fails_a_custom_pattern(
+        self,
+        repo: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ):
+        """A pattern that names the company domain is not met by no address."""
+        (repo / "cchk.toml").write_text(
+            "[commit]\nauthor_email_pattern = '^.+@company\\.com$'\n"
+        )
+        _git(
+            "commit",
+            "--allow-empty",
+            "--author=Jo Doe <>",
+            "-m",
+            "feat: add x",
+            cwd=repo,
+        )
+        monkeypatch.setattr(
+            sys, "argv", ["commit-check", "--author-email", "--rev", "HEAD"]
+        )
+
+        assert main() == 1
+
+    def test_an_empty_author_email_fails_in_a_hook(
+        self,
+        repo: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ):
+        """``git commit --author="Jo Doe <>"`` is stopped by the hooks.
+
+        git hands them an empty GIT_AUTHOR_EMAIL, and that is what the commit
+        will carry, not user.email.
+        """
+        _git("config", "user.email", "jo@company.com", cwd=repo)
+        monkeypatch.setenv("GIT_AUTHOR_NAME", "Jo Doe")
+        monkeypatch.setenv("GIT_AUTHOR_EMAIL", "")
+        monkeypatch.setattr(sys, "argv", ["commit-check", "--author-email"])
+
+        assert main() == 1
+        assert "The author email is empty" in capsys.readouterr().out
+
     # ── combined checks ─────────────────────────────────────────────────
 
     @pytest.mark.benchmark

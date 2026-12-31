@@ -731,6 +731,27 @@ class TestAuthorValidator:
             )
         assert value == expected
 
+    def test_an_empty_git_author_email_is_the_email(self, monkeypatch):
+        """``git commit --author="Name <>"`` gives the hooks an empty
+        GIT_AUTHOR_EMAIL, and records it: user.email is not asked."""
+        monkeypatch.setenv("GIT_AUTHOR_EMAIL", "")
+        with patch(
+            "commit_check.engine.get_git_config_value", return_value="me@home.org"
+        ):
+            value = AuthorValidator(
+                ValidationRule(check="author_email")
+            )._get_author_value(ValidationContext())
+        assert value == ""
+
+    def test_an_empty_git_author_name_is_left_to_the_config(self, monkeypatch):
+        """git refuses an empty GIT_AUTHOR_NAME, so it names no author."""
+        monkeypatch.setenv("GIT_AUTHOR_NAME", "")
+        with patch("commit_check.engine.get_git_config_value", return_value="Me Home"):
+            value = AuthorValidator(
+                ValidationRule(check="author_name")
+            )._get_author_value(ValidationContext())
+        assert value == "Me Home"
+
     def test_author_email_config_wins_over_user_email(self, monkeypatch):
         """git records author.email over user.email, and so does the check."""
         monkeypatch.delenv("GIT_AUTHOR_EMAIL", raising=False)
@@ -885,11 +906,12 @@ class TestAuthorValidator:
             author_value = validator._get_author_value(context, has_head=True)
             assert author_value == "test@example.com"
 
-    def test_no_identity_anywhere_leaves_nothing_to_judge(self):
-        """No configured identity and no commit author: the pattern is not applied."""
+    def test_an_empty_author_name_is_judged_by_the_pattern(self):
+        """No configured identity and a last commit with no author name: it fails."""
         validator = AuthorValidator(
-            ValidationRule(check="author_name", regex=r"^never matches$")
+            ValidationRule(check="author_name", regex=r"^[A-Z][a-z]+$")
         )
+        validator._suppress_output = True
 
         with (
             patch("commit_check.engine.has_commits", return_value=True),
@@ -897,6 +919,18 @@ class TestAuthorValidator:
             patch("commit_check.engine.get_commit_info", return_value=""),
         ):
             result = validator.validate(ValidationContext())
+
+        assert result == ValidationResult.FAIL
+        assert validator._last_failure["error"] == "The author name is empty"
+
+    def test_an_empty_author_email_passes_a_pattern_that_accepts_it(self):
+        """The pattern decides: one written to allow no address is met."""
+        validator = AuthorValidator(
+            ValidationRule(check="author_email", regex=r"^$|@company\.com$")
+        )
+
+        with patch("commit_check.engine.get_commit_info", return_value=""):
+            result = validator.validate(ValidationContext(rev="HEAD"))
 
         assert result == ValidationResult.PASS
         assert validator._last_failure is None
