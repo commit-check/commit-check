@@ -1773,8 +1773,6 @@ class ForcePushValidator(BaseValidator):
     it examined nothing, and a pass would read as a push that was judged safe.
     """
 
-    ZERO_SHA = "0000000000000000000000000000000000000000"
-
     def validate(self, context: ValidationContext) -> ValidationResult:
         # Emptiness, not absence, is the question here: unlike a message or a
         # branch name, stdin_text carries a *list* of refs, and no refs means
@@ -1845,8 +1843,9 @@ class ForcePushValidator(BaseValidator):
             f"{self._checked_value}\n{pair}" if self._checked_value else pair
         )
 
-        # Zero SHA for remote means a new branch push (not a force push)
-        if remote_sha == self.ZERO_SHA:
+        # An all-zero remote sha means a new ref, which is never a force
+        # push. It is 40 zeroes under SHA-1 and 64 under SHA-256.
+        if set(remote_sha) == {"0"}:
             return ValidationResult.PASS
 
         # Check if the remote SHA is an ancestor of the local SHA.

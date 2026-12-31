@@ -3741,6 +3741,62 @@ class TestForcePushValidator:
         result = validator.validate(context)
         assert result == ValidationResult.PASS
 
+    def test_new_branch_push_in_a_sha256_repository_asks_git_nothing(self):
+        """A SHA-256 repository names a new branch with 64 zeroes, not 40."""
+        validator = ForcePushValidator(self._make_rule())
+        push_info = f"refs/heads/feature/new abc123 refs/heads/feature/new {'0' * 64}"
+
+        with (
+            patch("commit_check.engine.git_merge_base") as mock_merge_base,
+            patch("commit_check.engine.fetch_remote_ref") as mock_fetch,
+        ):
+            result = validator.validate(ValidationContext(stdin_text=push_info))
+
+        assert result == ValidationResult.PASS
+        mock_merge_base.assert_not_called()
+        mock_fetch.assert_not_called()
+
+    # No benchmark mark: real-git test, CodSpeed would rerun it on the same
+    # tmp_path.
+    def test_pushes_in_a_sha256_repository_are_judged_like_any_other(
+        self, tmp_path, monkeypatch
+    ):
+        """New, fast-forward and forced pushes get the same verdicts under SHA-256."""
+
+        def git(*args):
+            result = subprocess.run(
+                ["git", "-c", "commit.gpgsign=false", *args],
+                cwd=tmp_path,
+                capture_output=True,
+                check=False,
+                encoding="utf-8",
+            )
+            assert result.returncode == 0, result.stderr
+            return result.stdout.strip()
+
+        git("init", "-q", "--object-format=sha256", "-b", "main")
+        git("config", "user.name", "T")
+        git("config", "user.email", "t@example.com")
+        git("commit", "-q", "--allow-empty", "-m", "feat: first")
+        first = git("rev-parse", "HEAD")
+        git("commit", "-q", "--allow-empty", "-m", "feat: second")
+        second = git("rev-parse", "HEAD")
+        git("reset", "-q", "--hard", first)
+        git("commit", "-q", "--allow-empty", "-m", "feat: rewritten")
+        rewritten = git("rev-parse", "HEAD")
+        assert len(first) == 64
+        monkeypatch.chdir(tmp_path)
+
+        def verdict(local_sha, remote_sha):
+            line = f"refs/heads/main {local_sha} refs/heads/main {remote_sha}"
+            validator = ForcePushValidator(self._make_rule())
+            with patch("commit_check.engine._print_failure"):
+                return validator.validate(ValidationContext(stdin_text=line))
+
+        assert verdict(first, "0" * 64) == ValidationResult.PASS
+        assert verdict(second, first) == ValidationResult.PASS
+        assert verdict(rewritten, second) == ValidationResult.FAIL
+
     @pytest.mark.benchmark
     def test_fast_forward_push_is_allowed(self):
         """A normal fast-forward push (remote is ancestor of local) is allowed."""
