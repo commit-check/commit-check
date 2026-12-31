@@ -731,6 +731,27 @@ class TestAuthorValidator:
             )
         assert value == expected
 
+    def test_an_empty_git_author_email_is_the_email(self, monkeypatch):
+        """``git commit --author="Name <>"`` gives the hooks an empty
+        GIT_AUTHOR_EMAIL, and records it: user.email is not asked."""
+        monkeypatch.setenv("GIT_AUTHOR_EMAIL", "")
+        with patch(
+            "commit_check.engine.get_git_config_value", return_value="me@home.org"
+        ):
+            value = AuthorValidator(
+                ValidationRule(check="author_email")
+            )._get_author_value(ValidationContext())
+        assert value == ""
+
+    def test_an_empty_git_author_name_is_left_to_the_config(self, monkeypatch):
+        """git refuses an empty GIT_AUTHOR_NAME, so it names no author."""
+        monkeypatch.setenv("GIT_AUTHOR_NAME", "")
+        with patch("commit_check.engine.get_git_config_value", return_value="Me Home"):
+            value = AuthorValidator(
+                ValidationRule(check="author_name")
+            )._get_author_value(ValidationContext())
+        assert value == "Me Home"
+
     def test_author_email_config_wins_over_user_email(self, monkeypatch):
         """git records author.email over user.email, and so does the check."""
         monkeypatch.delenv("GIT_AUTHOR_EMAIL", raising=False)

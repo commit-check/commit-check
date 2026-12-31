@@ -999,9 +999,14 @@ class AuthorValidator(BaseValidator):
         config_key = git_config_map.get(self.rule.check, "")
         if config_key:
             field = config_key.split(".")[1]
-            from_env = os.environ.get(f"GIT_AUTHOR_{field.upper()}", "").strip()
-            if from_env:
-                return from_env
+            from_env = os.environ.get(f"GIT_AUTHOR_{field.upper()}")
+            if from_env is not None:
+                from_env = from_env.strip()
+                # git records an empty GIT_AUTHOR_EMAIL as it stands, and that
+                # is what its hooks see for ``git commit --author="Name <>"``.
+                # An empty GIT_AUTHOR_NAME it refuses, so that names nobody.
+                if from_env or field == "email":
+                    return from_env
             for key in (f"author.{field}", config_key):
                 config_value = get_git_config_value(key)
                 if config_value:

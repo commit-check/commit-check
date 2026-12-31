@@ -241,6 +241,25 @@ class TestIntegration:
 
         assert main() == 1
 
+    def test_an_empty_author_email_fails_in_a_hook(
+        self,
+        repo: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ):
+        """``git commit --author="Jo Doe <>"`` is stopped by the hooks.
+
+        git hands them an empty GIT_AUTHOR_EMAIL, and that is what the commit
+        will carry, not user.email.
+        """
+        _git("config", "user.email", "jo@company.com", cwd=repo)
+        monkeypatch.setenv("GIT_AUTHOR_NAME", "Jo Doe")
+        monkeypatch.setenv("GIT_AUTHOR_EMAIL", "")
+        monkeypatch.setattr(sys, "argv", ["commit-check", "--author-email"])
+
+        assert main() == 1
+        assert "The author email is empty" in capsys.readouterr().out
+
     # ── combined checks ─────────────────────────────────────────────────
 
     @pytest.mark.benchmark
