@@ -956,8 +956,6 @@ class AuthorValidator(BaseValidator):
         author_value = self._get_author_value(context, has_head)
         if author_value is None:
             return ValidationResult.SKIP
-        if not author_value:
-            return ValidationResult.PASS
 
         self._checked_value = author_value
 
@@ -1022,14 +1020,22 @@ class AuthorValidator(BaseValidator):
 
     def _validate_author(self, author_value: str) -> ValidationResult:
         """Validate author against rule constraints."""
+        # A commit can be recorded with no email, and an imported one with no
+        # name. The rule judges that like any other value, and the report
+        # says so, there being nothing to quote.
+        error = None
+        if not author_value:
+            what = "name" if self.rule.check == "author_name" else "email"
+            error = f"The author {what} is empty"
+
         if self.rule.regex:
             if re.match(self.rule.regex, author_value):
                 return ValidationResult.PASS
-            self._print_failure(author_value)
+            self._print_failure(author_value, error=error)
             return ValidationResult.FAIL
 
         if self.rule.allowed and author_value not in self.rule.allowed:
-            self._print_failure(author_value)
+            self._print_failure(author_value, error=error)
             return ValidationResult.FAIL
 
         if self.rule.ignored and author_value in self.rule.ignored:

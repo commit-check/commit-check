@@ -885,11 +885,12 @@ class TestAuthorValidator:
             author_value = validator._get_author_value(context, has_head=True)
             assert author_value == "test@example.com"
 
-    def test_no_identity_anywhere_leaves_nothing_to_judge(self):
-        """No configured identity and no commit author: the pattern is not applied."""
+    def test_an_empty_author_name_is_judged_by_the_pattern(self):
+        """No configured identity and a last commit with no author name: it fails."""
         validator = AuthorValidator(
-            ValidationRule(check="author_name", regex=r"^never matches$")
+            ValidationRule(check="author_name", regex=r"^[A-Z][a-z]+$")
         )
+        validator._suppress_output = True
 
         with (
             patch("commit_check.engine.has_commits", return_value=True),
@@ -897,6 +898,18 @@ class TestAuthorValidator:
             patch("commit_check.engine.get_commit_info", return_value=""),
         ):
             result = validator.validate(ValidationContext())
+
+        assert result == ValidationResult.FAIL
+        assert validator._last_failure["error"] == "The author name is empty"
+
+    def test_an_empty_author_email_passes_a_pattern_that_accepts_it(self):
+        """The pattern decides: one written to allow no address is met."""
+        validator = AuthorValidator(
+            ValidationRule(check="author_email", regex=r"^$|@company\.com$")
+        )
+
+        with patch("commit_check.engine.get_commit_info", return_value=""):
+            result = validator.validate(ValidationContext(rev="HEAD"))
 
         assert result == ValidationResult.PASS
         assert validator._last_failure is None
