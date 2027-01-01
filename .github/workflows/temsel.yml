@@ -64,4 +64,4 @@ jobs:
       # checked against the release. The step fails only on BLOCK: a test that
       # passes without the change fails with it, or a test the change adds
       # fails. REVIEW passes and says in the comment what to look at.
-      - uses: temsel/action@858903acbc0e03a2eba130f154872a75e54a9e56 # v1.0.0
+      - uses: temsel/action@d3e1cc3da7f54240687a9a62edb2d9201ce6dbf9 # v1.0.1
