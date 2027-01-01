@@ -494,6 +494,15 @@ class TestUnknownSettings:
         }
         assert unknown_setting_warnings({"pull_request": section}) == []
 
+    def test_the_open_pull_request_cap_the_github_app_reads_is_known(self):
+        """The App counts an author's open pull requests; the CLI cannot."""
+        section = {"max_open_per_author": 3, "max_open_exempt_merged": 5}
+        assert unknown_setting_warnings({"pull_request": section}) == []
+        assert unknown_setting_warnings({"commit": section}) == [
+            "⚠ unknown setting [commit] max_open_per_author is ignored",
+            "⚠ unknown setting [commit] max_open_exempt_merged is ignored",
+        ]
+
     def test_any_other_pull_request_key_is_unknown(self):
         """The singular form used to leave CC501 off without a word."""
         config = {
