@@ -1,7 +1,7 @@
 # The Commit Check pipe for Bitbucket Pipelines: commit-check-ci in a container.
 # Build it from this directory, next to a requirements.txt that pins
 # commit-check by hash; the release workflow writes one for every release.
-FROM python:3.15-alpine@sha256:0f9552bb28711333da16915ec146f5e6bb44a7fdac9ced15dc17c2e0206346dd
+FROM python:3.15-alpine@sha256:13776e2caf0d34b5e76aedb7cec8682d4912b694e2cfda15ec7391124c1d211b
 
 LABEL org.opencontainers.image.title="Commit Check pipe" \
       org.opencontainers.image.description="Bitbucket Pipelines pipe that checks a pull request's branch, title, description and every commit against the rules in cchk.toml." \
