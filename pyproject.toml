@@ -43,7 +43,7 @@ Source = "https://github.com/commit-check/commit-check"
 Issues = "https://github.com/commit-check/commit-check/issues"
 
 [project.optional-dependencies]
-dev = ['nox==2026.10.20']
+dev = ['nox==2026.12.24']
 test = ['coverage', 'pytest', 'pytest-mock', 'pytest-codspeed', 'pytest-split']
 ci = ['twine==7.0.0']
 
