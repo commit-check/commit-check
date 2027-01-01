@@ -53,7 +53,7 @@ Or stop bad commits before they exist, in `.pre-commit-config.yaml`:
 ```yaml
 repos:
   - repo: https://github.com/commit-check/commit-check
-    rev: v2.30.0
+    rev: v2.31.0
     hooks:
       - id: check-message
         args: [--fix]   # optional: rewrite a message whose every slip is mechanical
