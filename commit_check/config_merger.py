@@ -142,7 +142,7 @@ _UNCHECKED_KEYS = frozenset({"warn", "jira"})
 #: ``issue_reference_pattern``, ``description_min_length``, ``max_changed_files``,
 #: ``ai_max_changed_files``, ``max_changed_lines`` and ``ai_max_changed_lines``,
 #: and the GitHub App the other five, so any other key in it is read by
-#: nothing. ``max_open_per_author`` and ``max_open_exempt_merged`` are the
+#: nothing. ``max_open_per_author`` and ``max_open_exempt_after_merged`` are the
 #: App's alone: a cap on an author's open pull requests takes GitHub's count
 #: of them, and closing the one over it takes the App's permission.
 _OTHER_SETTINGS: dict[str, frozenset[str]] = {
@@ -161,7 +161,7 @@ _OTHER_SETTINGS: dict[str, frozenset[str]] = {
             "max_changed_lines",
             "ai_max_changed_lines",
             "max_open_per_author",
-            "max_open_exempt_merged",
+            "max_open_exempt_after_merged",
         }
     ),
 }
