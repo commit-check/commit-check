@@ -1,0 +1,67 @@
+name: Temsel
+
+# A trial of Temsel (https://github.com/temsel/temsel) on this repository's
+# pull requests.
+#
+# Temsel runs the tests twice, without the change and with it, and writes one
+# comment on the pull request with what a green test run does not show: which
+# tests the change broke, which tests it edited, deleted or skipped so that
+# they pass, and which changed files no test opened.
+#
+# It replaces nothing. ci.yml still decides whether the tests pass on every
+# Python version and system; this job runs them on one.
+
+on:
+  # No `paths:` filter, for the reason ci.yml gives: the tests also read
+  # README.md, the skill and the hook definitions.
+  pull_request:
+
+permissions:
+  contents: read
+
+# A newer push to a pull request cancels its older run.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  temsel:
+    runs-on: ubuntu-24.04
+    # The tests take about a minute and Temsel runs them at most twice. The limit
+    # is for a run that hangs, so that it does not hold a runner for six hours.
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      # For the comment. A pull request from a fork gets a read-only token
+      # whatever is asked for here; Temsel then writes no comment and puts the
+      # same text in the summary of the run.
+      pull-requests: write
+    steps:
+      # The default checkout is enough: the one commit Temsel compares with is
+      # fetched by the action itself, without credentials.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.x'
+
+      # Editable, unlike ci.yml, and it has to be.
+      #
+      # Temsel shows the tests the directory as it is without the change, in
+      # the same place. Some tests start `python -m commit_check.ci` as a new
+      # process in another directory, which imports the installed package. An
+      # editable install points at this directory, so that process gets the
+      # package without the change too. A copy in site-packages would stay
+      # the changed one, and the run "without the change" would not be that.
+      - name: Install
+        run: |
+          python -m pip install --only-binary :all: --upgrade pip
+          python -m pip install --only-binary :all: -e ".[test]"
+
+      # Installs nothing but Temsel itself, a single program whose SHA-256 is
+      # checked against the release. The step fails only on BLOCK: a test that
+      # passes without the change fails with it, or a test the change adds
+      # fails. REVIEW passes and says in the comment what to look at.
+      - uses: temsel/action@d3e1cc3da7f54240687a9a62edb2d9201ce6dbf9 # v1.0.1
