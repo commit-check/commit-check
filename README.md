@@ -192,7 +192,16 @@ The failing entry of its `checks` array, shortened:
 }
 ```
 
-- **Agent skill:** teaches Claude Code, Copilot, Codex, Cursor and others to follow your `cchk.toml` and never skip the hook:
+- **Agent plugin:** gives the agent your rules when a session starts, checks each commit it makes, and asks it to correct one that fails. It includes the skill below, needs `python3`, and does nothing in a repository without a config file.
+
+  ```bash
+  claude plugin marketplace add commit-check/commit-check
+  claude plugin install commit-check@commit-check
+  ```
+
+  For Copilot CLI, write `copilot` in place of `claude`. For Codex, `codex plugin marketplace add` and `codex plugin add` with the same names.
+
+- **Agent skill:** for any other agent, teaches it to follow your `cchk.toml` and never skip the hook:
 
   ```bash
   npx skills add https://github.com/commit-check/commit-check --skill commit-check
