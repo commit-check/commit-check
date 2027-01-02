@@ -1416,10 +1416,9 @@ class TestSplitMessageComments:
     """A commit message file is cleaned the way git's default cleanup does."""
 
     @staticmethod
-    def _split(mocker, text, comment_char=""):
-        mocker.patch(
-            "commit_check.util.get_git_config_value", return_value=comment_char
-        )
+    def _split(mocker, text, comment_config=""):
+        mocker.patch("commit_check.util.get_git_config_value", return_value="")
+        mocker.patch("commit_check.util.cmd_output", return_value=comment_config)
         return split_message_comments(text)
 
     def test_comment_lines_and_trailing_blanks_go(self, mocker):
@@ -1444,16 +1443,26 @@ class TestSplitMessageComments:
         assert self._split(mocker, "feat: x\n\nbody\n") == ("feat: x\n\nbody", "")
 
     def test_a_message_with_no_punctuation_line_skips_git(self, mocker):
-        m_config = mocker.patch("commit_check.util.get_git_config_value")
+        m_git = mocker.patch("commit_check.util.cmd_output")
         assert split_message_comments("feat: x\n\n  body\n\n\n") == (
             "feat: x\n\n  body",
             "",
         )
-        m_config.assert_not_called()
+        m_git.assert_not_called()
 
-    def test_the_configured_comment_char_is_used(self, mocker):
-        text = "feat: x\n\n#123 is fixed\n; a comment\n"
-        assert self._split(mocker, text, ";")[0] == "feat: x\n\n#123 is fixed"
+    @pytest.mark.parametrize(
+        "config, comment",
+        [
+            ("core.commentchar ;\n", ";"),
+            ("core.commentstring //\n", "//"),
+            # git reads the two names as one setting: the last one wins.
+            ("core.commentchar ;\ncore.commentstring //\n", "//"),
+            ("core.commentstring //\ncore.commentchar ;\n", ";"),
+        ],
+    )
+    def test_the_configured_comment_string_is_used(self, mocker, config, comment):
+        text = f"feat: x\n\n#123 is fixed\n{comment} a comment\n"
+        assert self._split(mocker, text, config)[0] == "feat: x\n\n#123 is fixed"
 
     @pytest.mark.parametrize(
         "text, message",
@@ -1471,7 +1480,7 @@ class TestSplitMessageComments:
         ],
     )
     def test_auto_comment_char_is_read_from_the_file(self, mocker, text, message):
-        assert self._split(mocker, text, "auto")[0] == message
+        assert self._split(mocker, text, "core.commentchar auto\n")[0] == message
 
 
 class TestMessageCommentsGitKeeps:

@@ -969,13 +969,17 @@ _AUTO_COMMENT_CHARS = "#;@!$%^&|:"
 def _comment_char(lines: list[str]) -> str:
     """The comment character git used when it wrote these message lines.
 
-    ``core.commentChar`` names it, ``#`` when unset. ``auto`` lets git pick
-    a character no line of the message starts with, and the file does not
+    ``core.commentChar`` or ``core.commentString`` names it, whichever comes
+    last, as git reads them as one setting; ``#`` when unset. ``auto`` lets git
+    pick a character no line of the message starts with, and the file does not
     say which: its scissors line names it when there is one, and otherwise
     the comment block git appends ends the file, so the last non-blank line
     names it if it starts with one of the characters git picks from.
     """
-    configured = get_git_config_value("core.commentChar")
+    output = cmd_output(
+        ["git", "config", "--get-regexp", r"^core\.comment(char|string)$"]
+    )
+    configured = output.splitlines()[-1].partition(" ")[2] if output else ""
     if configured != "auto":
         return configured or "#"
     for line in lines:
