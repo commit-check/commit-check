@@ -1416,9 +1416,13 @@ class TestSplitMessageComments:
     """A commit message file is cleaned the way git's default cleanup does."""
 
     @staticmethod
-    def _split(mocker, text, comment_char=""):
+    def _split(mocker, text, comment_config="", git_version="git version 2.45.0\n"):
+        mocker.patch("commit_check.util.get_git_config_value", return_value="")
         mocker.patch(
-            "commit_check.util.get_git_config_value", return_value=comment_char
+            "commit_check.util.cmd_output",
+            side_effect=lambda command: (
+                git_version if command[1] == "version" else comment_config
+            ),
         )
         return split_message_comments(text)
 
@@ -1444,16 +1448,56 @@ class TestSplitMessageComments:
         assert self._split(mocker, "feat: x\n\nbody\n") == ("feat: x\n\nbody", "")
 
     def test_a_message_with_no_punctuation_line_skips_git(self, mocker):
-        m_config = mocker.patch("commit_check.util.get_git_config_value")
+        m_git = mocker.patch("commit_check.util.cmd_output")
         assert split_message_comments("feat: x\n\n  body\n\n\n") == (
             "feat: x\n\n  body",
             "",
         )
-        m_config.assert_not_called()
+        m_git.assert_not_called()
 
-    def test_the_configured_comment_char_is_used(self, mocker):
+    @pytest.mark.parametrize(
+        "config, comment",
+        [
+            ("core.commentchar ;\n", ";"),
+            ("core.commentstring //\n", "//"),
+            # git reads the two names as one setting: the last one wins.
+            ("core.commentchar ;\ncore.commentstring //\n", "//"),
+            ("core.commentstring //\ncore.commentchar ;\n", ";"),
+            # A character str.splitlines breaks on is part of the value.
+            ("core.commentstring //\u2028!!\n", "//\u2028!!"),
+        ],
+    )
+    def test_the_configured_comment_string_is_used(self, mocker, config, comment):
+        text = f"feat: x\n\n#123 is fixed\n{comment} a comment\n"
+        assert self._split(mocker, text, config)[0] == "feat: x\n\n#123 is fixed"
+
+    @pytest.mark.parametrize(
+        "version, config, comment",
+        [
+            # git older than 2.45 does not know core.commentString.
+            ("git version 2.44.4\n", "core.commentstring //\n", "#"),
+            ("git version 2.39.5 (Apple Git-154)\n", "core.commentstring //\n", "#"),
+            (
+                "git version 2.43.0\n",
+                "core.commentchar ;\ncore.commentstring //\n",
+                ";",
+            ),
+            ("git version 2.47.1.windows.1\n", "core.commentstring //\n", "//"),
+            ("git version 3.0.0\n", "core.commentstring //\n", "//"),
+            # A version that cannot be read: the setting is followed.
+            ("", "core.commentstring //\n", "//"),
+        ],
+    )
+    def test_a_git_that_ignores_comment_string_is_followed(
+        self, mocker, version, config, comment
+    ):
+        text = f"feat: x\n\nbody\n{comment} a comment\n"
+        assert self._split(mocker, text, config, version)[0] == "feat: x\n\nbody"
+
+    def test_auto_is_read_in_any_case(self, mocker):
         text = "feat: x\n\n#123 is fixed\n; a comment\n"
-        assert self._split(mocker, text, ";")[0] == "feat: x\n\n#123 is fixed"
+        config = "core.commentchar AUTO\n"
+        assert self._split(mocker, text, config)[0] == "feat: x\n\n#123 is fixed"
 
     @pytest.mark.parametrize(
         "text, message",
@@ -1471,7 +1515,7 @@ class TestSplitMessageComments:
         ],
     )
     def test_auto_comment_char_is_read_from_the_file(self, mocker, text, message):
-        assert self._split(mocker, text, "auto")[0] == message
+        assert self._split(mocker, text, "core.commentchar auto\n")[0] == message
 
 
 class TestMessageCommentsGitKeeps:
@@ -1490,10 +1534,8 @@ class TestMessageCommentsGitKeeps:
 
     @staticmethod
     def _split(mocker, monkeypatch, text, *, editor=None, cleanup=""):
-        config = {"core.commentChar": "", "commit.cleanup": cleanup}
-        mocker.patch(
-            "commit_check.util.get_git_config_value", side_effect=config.__getitem__
-        )
+        mocker.patch("commit_check.util.get_git_config_value", return_value=cleanup)
+        mocker.patch("commit_check.util.cmd_output", return_value="")
         if editor is None:
             monkeypatch.delenv("GIT_EDITOR", raising=False)
         else:

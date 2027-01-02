@@ -2313,6 +2313,7 @@ class TestMessageFileComments:
         context = ValidationContext(commit_file=str(path))
         with (
             patch("commit_check.util.get_git_config_value", return_value=""),
+            patch("commit_check.util.cmd_output", return_value=""),
             patch(
                 "commit_check.engine.get_git_user_identity",
                 return_value=("Bob", "bob@example.com"),

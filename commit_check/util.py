@@ -969,14 +969,27 @@ _AUTO_COMMENT_CHARS = "#;@!$%^&|:"
 def _comment_char(lines: list[str]) -> str:
     """The comment character git used when it wrote these message lines.
 
-    ``core.commentChar`` names it, ``#`` when unset. ``auto`` lets git pick
-    a character no line of the message starts with, and the file does not
+    ``core.commentChar`` or ``core.commentString`` names it, whichever comes
+    last, as git reads them as one setting; ``#`` when unset. ``auto`` lets git
+    pick a character no line of the message starts with, and the file does not
     say which: its scissors line names it when there is one, and otherwise
     the comment block git appends ends the file, so the last non-blank line
     names it if it starts with one of the characters git picks from.
     """
-    configured = get_git_config_value("core.commentChar")
-    if configured != "auto":
+    output = cmd_output(
+        ["git", "config", "--get-regexp", r"^core\.comment(char|string)$"]
+    )
+    # Split on the newline git ends each setting with and nothing else: a
+    # value may hold a character ``str.splitlines`` breaks on (U+2028).
+    settings = [line.partition(" ") for line in output.rstrip("\n").split("\n")]
+    # git learned ``core.commentString`` in 2.45; an older one ignores it.
+    if any(key == "core.commentstring" for key, _, _ in settings):
+        version = re.search(r"(\d+)\.(\d+)", cmd_output(["git", "version"]))
+        if version and (int(version[1]), int(version[2])) < (2, 45):
+            settings = [s for s in settings if s[0] != "core.commentstring"]
+    configured = settings[-1][2] if settings else ""
+    # git reads "auto" in any case.
+    if configured.lower() != "auto":
         return configured or "#"
     for line in lines:
         if line[:1] in _AUTO_COMMENT_CHARS and line[1:] == f" {SCISSORS_LINE}":
