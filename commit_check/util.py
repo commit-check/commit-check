@@ -979,7 +979,9 @@ def _comment_char(lines: list[str]) -> str:
     output = cmd_output(
         ["git", "config", "--get-regexp", r"^core\.comment(char|string)$"]
     )
-    configured = output.splitlines()[-1].partition(" ")[2] if output else ""
+    # Split on the newline git ends each setting with and nothing else: a
+    # value may hold a character ``str.splitlines`` breaks on (U+2028).
+    configured = output.rstrip("\n").rpartition("\n")[2].partition(" ")[2]
     if configured != "auto":
         return configured or "#"
     for line in lines:

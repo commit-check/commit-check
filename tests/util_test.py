@@ -1458,6 +1458,8 @@ class TestSplitMessageComments:
             # git reads the two names as one setting: the last one wins.
             ("core.commentchar ;\ncore.commentstring //\n", "//"),
             ("core.commentstring //\ncore.commentchar ;\n", ";"),
+            # A character str.splitlines breaks on is part of the value.
+            ("core.commentstring //\u2028!!\n", "//\u2028!!"),
         ],
     )
     def test_the_configured_comment_string_is_used(self, mocker, config, comment):
@@ -1499,10 +1501,8 @@ class TestMessageCommentsGitKeeps:
 
     @staticmethod
     def _split(mocker, monkeypatch, text, *, editor=None, cleanup=""):
-        config = {"core.commentChar": "", "commit.cleanup": cleanup}
-        mocker.patch(
-            "commit_check.util.get_git_config_value", side_effect=config.__getitem__
-        )
+        mocker.patch("commit_check.util.get_git_config_value", return_value=cleanup)
+        mocker.patch("commit_check.util.cmd_output", return_value="")
         if editor is None:
             monkeypatch.delenv("GIT_EDITOR", raising=False)
         else:
