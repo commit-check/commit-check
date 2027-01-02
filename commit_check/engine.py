@@ -770,10 +770,10 @@ class SubjectCapitalizationValidator(SubjectValidator):
         Only a prefix that ends in a colon is a type. Without one, the first
         word is the description itself, so "Add feature" is judged on its
         "A" and not on the "f" that follows, and "Update" alone is judged at
-        all.
+        all. A letter of a script without case, such as Chinese, passes.
         """
-        description = self._description(subject).strip()
-        return bool(description) and description[0].isupper()
+        first = self._description(subject).strip()[:1]
+        return first.isupper() or (first.isalpha() and not first.islower())
 
 
 class SubjectImperativeValidator(SubjectValidator):

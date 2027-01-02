@@ -2117,6 +2117,17 @@ class TestSubjectCapitalizationValidator:
         assert result == ValidationResult.FAIL
 
     @pytest.mark.parametrize(
+        "subject", ["feat: 添加登录", "ログインを追加", "fix: إصلاح الخطأ"]
+    )
+    def test_a_script_without_case_passes(self, subject):
+        """Chinese, Japanese and Arabic have no capital letters to ask for."""
+        rule = ValidationRule(check="subject_capitalized")
+        validator = SubjectCapitalizationValidator(rule)
+        assert validator.validate(ValidationContext(stdin_text=subject)) == (
+            ValidationResult.PASS
+        )
+
+    @pytest.mark.parametrize(
         "subject",
         ["fixup! feat: add x", "squash! add x", "amend! fix: add x"],
     )
