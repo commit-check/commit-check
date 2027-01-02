@@ -1416,9 +1416,14 @@ class TestSplitMessageComments:
     """A commit message file is cleaned the way git's default cleanup does."""
 
     @staticmethod
-    def _split(mocker, text, comment_config=""):
+    def _split(mocker, text, comment_config="", git_version="git version 2.45.0\n"):
         mocker.patch("commit_check.util.get_git_config_value", return_value="")
-        mocker.patch("commit_check.util.cmd_output", return_value=comment_config)
+        mocker.patch(
+            "commit_check.util.cmd_output",
+            side_effect=lambda command: (
+                git_version if command[1] == "version" else comment_config
+            ),
+        )
         return split_message_comments(text)
 
     def test_comment_lines_and_trailing_blanks_go(self, mocker):
@@ -1464,6 +1469,34 @@ class TestSplitMessageComments:
     )
     def test_the_configured_comment_string_is_used(self, mocker, config, comment):
         text = f"feat: x\n\n#123 is fixed\n{comment} a comment\n"
+        assert self._split(mocker, text, config)[0] == "feat: x\n\n#123 is fixed"
+
+    @pytest.mark.parametrize(
+        "version, config, comment",
+        [
+            # git older than 2.45 does not know core.commentString.
+            ("git version 2.44.4\n", "core.commentstring //\n", "#"),
+            ("git version 2.39.5 (Apple Git-154)\n", "core.commentstring //\n", "#"),
+            (
+                "git version 2.43.0\n",
+                "core.commentchar ;\ncore.commentstring //\n",
+                ";",
+            ),
+            ("git version 2.47.1.windows.1\n", "core.commentstring //\n", "//"),
+            ("git version 3.0.0\n", "core.commentstring //\n", "//"),
+            # A version that cannot be read: the setting is followed.
+            ("", "core.commentstring //\n", "//"),
+        ],
+    )
+    def test_a_git_that_ignores_comment_string_is_followed(
+        self, mocker, version, config, comment
+    ):
+        text = f"feat: x\n\nbody\n{comment} a comment\n"
+        assert self._split(mocker, text, config, version)[0] == "feat: x\n\nbody"
+
+    def test_auto_is_read_in_any_case(self, mocker):
+        text = "feat: x\n\n#123 is fixed\n; a comment\n"
+        config = "core.commentchar AUTO\n"
         assert self._split(mocker, text, config)[0] == "feat: x\n\n#123 is fixed"
 
     @pytest.mark.parametrize(
